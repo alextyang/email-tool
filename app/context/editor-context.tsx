@@ -3,49 +3,87 @@
 import { EditorContext } from "@/domain/context";
 import { loadState } from "@/domain/email/save/saveData";
 import { EditorState } from "@/domain/schema";
-import { SetStateAction, useState } from "react";
-import { ImageUploader } from "../components/images/image-upload";
-import { EditorHelpIcon } from "../components/variables/debug";
+import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+
+const INITIAL_DELAY = 200;
+const LOAD_DELAY = 50;
+
+const resolveNextEditorState = (
+    dispatch: SetStateAction<EditorState>,
+    currentState: EditorState,
+) => (typeof dispatch === "function" ? dispatch(currentState) : dispatch);
 
 export function EditorStateProvider({ children }: { children: React.ReactNode }) {
     const [editorState, setEditorState] = useState<EditorState>({ step: 0 });
     const [isLoading, setIsLoading] = useState(false);
+    const editorStateRef = useRef(editorState);
+    const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const INITIAL_DELAY = 200;
-    const LOAD_DELAY = 50;
+    useEffect(() => {
+        editorStateRef.current = editorState;
+    }, [editorState]);
 
-    const setEditorStateDelayed = (state: EditorState) => {
-        setIsLoading(true);
-        setTimeout(() => {
-            handleEditorStateChange(state);
+    const clearTimeouts = useCallback(() => {
+        if (transitionTimeoutRef.current) {
+            clearTimeout(transitionTimeoutRef.current);
+            transitionTimeoutRef.current = null;
+        }
 
-            setTimeout(() => {
-                setIsLoading(false);
-            }, LOAD_DELAY);
-        }, INITIAL_DELAY);
-    }
+        if (loadingTimeoutRef.current) {
+            clearTimeout(loadingTimeoutRef.current);
+            loadingTimeoutRef.current = null;
+        }
+    }, []);
 
-    const handleEditorStateChange = async (dispatch: SetStateAction<EditorState>) => {
-        const newState = typeof dispatch === 'function' ? dispatch(editorState) : dispatch;
-        if (!newState.email?.isShortened) return setEditorState(newState);
-        setIsLoading(true);
+    const completeLoadingWithDelay = useCallback(() => {
+        if (loadingTimeoutRef.current) {
+            clearTimeout(loadingTimeoutRef.current);
+        }
 
-        const fullState = await loadState(newState.email?.name ?? '');
-        setEditorState(fullState ?? { step: 0 });
-
-        setTimeout(() => {
+        loadingTimeoutRef.current = setTimeout(() => {
             setIsLoading(false);
         }, LOAD_DELAY);
-    }
+    }, []);
+
+    const applyEditorStateChange = useCallback(async (dispatch: SetStateAction<EditorState>) => {
+        const newState = resolveNextEditorState(dispatch, editorStateRef.current);
+
+        if (!newState.email?.isShortened) {
+            setEditorState(newState);
+            return;
+        }
+
+        const fullState = await loadState(newState.email.name ?? "");
+        setEditorState(fullState ?? { step: 0 });
+    }, []);
+
+    const setEditorStateDelayed = useCallback((state: EditorState) => {
+        clearTimeouts();
+
+        setIsLoading(true);
+        transitionTimeoutRef.current = setTimeout(async () => {
+            await applyEditorStateChange(state);
+            completeLoadingWithDelay();
+        }, INITIAL_DELAY);
+    }, [applyEditorStateChange, clearTimeouts, completeLoadingWithDelay]);
+
+    useEffect(() => {
+        return () => {
+            clearTimeouts();
+        };
+    }, [clearTimeouts]);
 
     return (
-        <EditorContext.Provider value={[editorState, handleEditorStateChange, isLoading, setEditorStateDelayed]}>
-            <EditorHelpIcon />
-            <ImageUploader />
-            {
-                children
-            }
-
+        <EditorContext.Provider
+            value={[
+                editorState,
+                applyEditorStateChange as Dispatch<SetStateAction<EditorState>>,
+                isLoading,
+                setEditorStateDelayed,
+            ]}
+        >
+            {children}
         </EditorContext.Provider>
     );
 }

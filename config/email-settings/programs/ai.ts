@@ -1,5 +1,4 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 import {
   CONTENT,
   MESSAGE,
@@ -10,7 +9,7 @@ import {
 
 const hide = true;
 
-export const AI: Settings<ValuePart<any>> = {
+export const AI: EmailSettings = {
   "Program:AI": {
     settings: {
       // PROGRAM

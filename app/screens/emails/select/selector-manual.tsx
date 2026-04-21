@@ -1,17 +1,17 @@
 import { VariableInput } from "@/app/components/variables/variable-form";
 import { MULTI_SELECT_MANUAL_EMAIL_PARAMS } from "@/config/email-selector";
 import { EditorContext } from "@/domain/context";
+import { createManualEmailValues, getRetainedManualValues, ManualEmailValues } from "@/domain/email/manual";
 import { createProgramForm, Form } from "@/domain/email/identifiers/parsePrograms";
 import { focusOnNext, focusOnPrev } from "@/domain/interface/focus";
 import { Email } from "@/domain/schema";
-import { Values } from "@/domain/values/valueCollection";
 import { normalizeName } from "@/domain/variables/normalize";
 import { Button, Combobox, Flex, MultiSelect, TextInput, useCombobox } from "@mantine/core";
 import { useContext, useEffect, useMemo, useState } from "react";
 
 export function EmailCreator() {
-    const [editorState, setEditorState] = useContext(EditorContext);
-    const [values, setValues] = useState<{ [key: string]: string | Date }>({
+    const [, setEditorState] = useContext(EditorContext);
+    const [values, setValues] = useState<ManualEmailValues>({
         'Send Date': new Date(),
         'Audience': '',
     });
@@ -22,31 +22,19 @@ export function EmailCreator() {
     }, [values]);
 
     const handleValueChange = (key: string, value: string | Date) => {
-        if (key === 'Send To') {
-            values['Audience'] = value as string;
-            value = (value as string).split(',')[0].trim();
-        }
+        const nextValue = key === 'Send To' ? (value as string).split(',')[0].trim() : value;
+        const nextValues = key === 'Send To' ? { ...values, Audience: value as string } : values;
 
-        const newValues = Object.keys(values).filter((key) => {
-            return Object.keys(formSchema).includes(key) || key === 'Send Date' || key === 'Audience';
-        }).reduce<{ [key: string]: string | Date }>((acc, key) => {
-            acc[key] = values[key];
-            return acc;
-        }, {});
-
-        setValues({ ...newValues, [key]: value });
+        setValues({
+            ...getRetainedManualValues(nextValues, formSchema),
+            [key]: nextValue,
+        });
     }
 
     const handleSubmit = async () => {
-        const emailValues = new Values();
-        emailValues.addDict(values, 'email');
-        emailValues.setValue('Creation Type', { value: 'manual', source: 'email' });
-        const email = new Email(emailValues);
+        const email = new Email(createManualEmailValues(values));
         email.uuid = crypto.randomUUID();
-        console.log('Creating email with ID:', email.uuid);
-
-        console.log('Starting an email as ', email);
-        setEditorState({ step: 1, email: email });
+        setEditorState({ step: 1, email });
     }
 
     const handleReset = () => {
@@ -55,8 +43,8 @@ export function EmailCreator() {
 
     return (
         <Flex align="start" justify="center" direction='column' className="" gap={20}>
-            <VariableInput value={values['Send Date']} variableName={'Send Date'} setValue={(v) => handleValueChange('Send Date', v)} index={0} />
-            <FormBuilder form={formSchema} values={values} handleValueChange={handleValueChange} />
+            <VariableInput value={values['Send Date']} variableName={'Send Date'} setValue={(value) => handleValueChange('Send Date', value as string | Date)} index={0} />
+            <FormBuilder form={formSchema} handleValueChange={handleValueChange} />
             <Flex align="center" justify="center" gap={10}>
                 <Button variant="light" color="gray" onClick={handleReset}>Reset</Button>
                 <Button variant="filled" onClick={handleSubmit}>Create</Button>
@@ -65,7 +53,7 @@ export function EmailCreator() {
     )
 }
 
-function FormBuilder({ form, values, handleValueChange }: { form: Form, values: { [key: string]: string | Date }, handleValueChange: (key: string, value: string | Date) => void }) {
+function FormBuilder({ form, handleValueChange }: { form: Form, handleValueChange: (key: string, value: string | Date) => void }) {
 
     return (
         <>
@@ -118,19 +106,20 @@ function QuickAutocomplete({ defaultValue, label, data, onChange, index }: { def
         </Combobox.Option>
     ));
 
+    const firstOption = filteredOptions[0];
+
     useEffect(() => {
-        if (!options[0]) return;
-        const option = options[0].props.value;
+        if (!firstOption) return;
         combobox.selectFirstOption();
 
-        if (option && value.length > 0 && normalizeName(option ?? '') === normalizeName(value) && !lostFocus) {
-            setValue(option ?? '');
-            onChange(option ?? '');
+        if (value.length > 0 && normalizeName(firstOption) === normalizeName(value) && !lostFocus) {
+            setValue(firstOption);
+            onChange(firstOption);
             setLostFocus(true);
             combobox.closeDropdown();
             focusOnNext(document);
         }
-    }, [value]);
+    }, [combobox, firstOption, lostFocus, onChange, value]);
 
     return (
         <Combobox

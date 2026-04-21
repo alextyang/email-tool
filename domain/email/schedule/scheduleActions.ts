@@ -1,6 +1,5 @@
 "use server";
 
-import console from "console";
 import fs from "fs/promises";
 import moment from "moment-timezone";
 import path from "path";
@@ -10,10 +9,7 @@ import { DAYS_IN_PAST, EMAILS_IN_PAGE, getSessionSchedule, Session } from "./ses
 
 
 export async function getEmailSchedule(offset: number, queries: string[], refresh: boolean = false) {
-
-    console.log('[SCHEDULE] Fetching emails with offset:', offset, 'queries:', queries, 'refresh:', refresh);
-
-    let sortedEmails = await getAllEmails(refresh);
+    const sortedEmails = await getAllEmails(refresh);
 
 
     const cutoffDate = moment().subtract(DAYS_IN_PAST, 'days').toDate();
@@ -43,16 +39,12 @@ export async function getEmailSchedule(offset: number, queries: string[], refres
 }
 
 async function getAllEmails(refresh: boolean = false, abbreviated: boolean = true) {
-    console.log('[SCHEDULE] getAllEmails called with refresh:', refresh, 'abbreviated:', abbreviated);
-
     let existingEmails = refresh ? null : await readCache('emails') as { email?: Email, session?: Session, emailType?: string }[] | null;
     if (existingEmails) existingEmails = existingEmails.map(email => ({ ...email, email: email.email ? new Email(email.email.values, email.email) : undefined }));
-    console.log('[SCHEDULE] existingEmails:', existingEmails ? existingEmails.length + ' emails' : 'none');
     if (existingEmails && !abbreviated) return existingEmails;
 
     const existingSessions = refresh ? null : await readCache('sessions') as Session[] | null;
-    console.log('[SCHEDULE] existingSessions:', existingSessions ? existingSessions.length + ' sessions' : 'none');
-    let sessions = (!abbreviated && existingSessions) ? existingSessions : await getSessionSchedule(refresh, abbreviated);
+    const sessions = (!abbreviated && existingSessions) ? existingSessions : await getSessionSchedule(refresh, abbreviated);
 
     const emails = sessions?.map((session) => {
         const emails = createEmailsFromSession(session);
@@ -86,12 +78,9 @@ async function getAllEmails(refresh: boolean = false, abbreviated: boolean = tru
     if (abbreviated && (refresh || !existingSessions || !existingEmails))
         getSessionSchedule(false, false).then(async (s) => {
             await writeCache('sessions', s);
-            console.log('[SCHEDULE] Preloaded full session data in the background', s?.length, 'sessions');
-
 
             const emails = await getAllEmails(true, false)
             await writeCache('emails', emails);
-            console.log('[SCHEDULE] Preloaded full email data in the background', emails.length);
         }); // Preload full emails in the background
 
     return sortedEmails;
@@ -110,22 +99,18 @@ export async function getEmailFromSchedule(emailID?: string, refresh: boolean = 
 }
 
 
-/**
- * Read sessions from the local file cache (if it exists).
- */
-async function readCache(cache: string): Promise<any | null> {
+/** Read a JSON cache file if present. */
+async function readCache<T>(cache: string): Promise<T | null> {
     try {
         const data = await fs.readFile(path.join(process.cwd(), "." + cache + ".json"), "utf-8");
         return JSON.parse(data);
     } catch {
-        return null; // No cache file or failed read
+        return null;
     }
 }
 
-/**
- * Write sessions to the local file cache.
- */
-async function writeCache(cache: string, data: any): Promise<void> {
+/** Write a JSON cache file. */
+async function writeCache(cache: string, data: unknown): Promise<void> {
     try {
         await fs.writeFile(path.join(process.cwd(), "." + cache + ".json"), JSON.stringify(data, null, 2), "utf-8");
     } catch (err) {

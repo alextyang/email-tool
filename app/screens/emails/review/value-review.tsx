@@ -6,8 +6,12 @@ import { CreateReferenceDoc } from "@/app/components/remote/drive/reference-doc"
 import { GetNotionPage } from "@/app/components/remote/notion/create-card";
 import { HadIssue, RemoteSource } from "@/app/components/remote/step-template";
 import { VariableInput } from "@/app/components/variables/variable-form";
-import { PRE_APPROVED_VALUES } from "@/config/email-settings/email-settings";
 import { EditorContext, MessageContext } from "@/domain/context";
+import {
+    getReviewVariableNames,
+    hydrateReviewedEmail,
+    mergeReviewEmailState,
+} from "@/domain/email/review";
 import { SavedEmailsContext } from "@/domain/email/save/saveData";
 import { getEmailFromSchedule } from "@/domain/email/schedule/scheduleActions";
 import { AIRTABLE_LINK } from "@/domain/integrations/links";
@@ -16,38 +20,128 @@ import { Email } from "@/domain/schema";
 import { Values } from "@/domain/values/valueCollection";
 import { Variables } from "@/domain/variables/variableCollection";
 import { Box, Button, Flex, Image, Loader, ScrollArea, Table, TableData, Text } from "@mantine/core";
-import { useContext, useMemo, useState, useEffect } from "react";
-import { AuthStatus } from "../publish/publish";
-
-
+import { useCallback, useContext, useMemo, useState, useEffect } from "react";
+import { AuthStatus } from "../publish/publish-auth-status";
 
 export function ValueReview() {
     const [editorState, setEditorState] = useContext(EditorContext);
     const values = editorState.email?.values;
     const [hasResolvedRemote, setHasResolvedRemote] = useState(false);
     const template = editorState.email?.templateHTML;
-
-    const [emailStates, deleteEmail] = useContext(SavedEmailsContext);
-
+    const [, deleteEmail] = useContext(SavedEmailsContext);
     const [isLoading, setIsLoading] = useState(false);
     const [showHidden, setShowHidden] = useState(false);
-
     const [hadIssue, setHadIssue] = useState(false);
-
-
     const showMessage = useContext(MessageContext);
-
+    const templateId = editorState.email?.templateId;
+    const campaignId = editorState.email?.campaignId;
+    const isUploaded = Boolean(templateId || campaignId);
     const isVariation = useMemo(() => {
-        return editorState.email?.values?.getCurrentValue('Is Variation') === 'Is Variation';
-    }, [editorState.email?.values]);
-
+        return values?.getCurrentValue('Is Variation') === 'Is Variation';
+    }, [values]);
 
     const variables = useMemo(() => {
-        const variables = new Variables('{Template}' + (editorState.email?.templateHTML ?? ''));
-        return variables;
-    }, [editorState.email?.templateHTML]);
+        return new Variables('{Template}' + (template ?? ''));
+    }, [template]);
 
-   useEffect(() => {
+    const setReviewedValue = useCallback((name: string, value: unknown) => {
+        if (!values) {
+            return;
+        }
+
+        setEditorState((prev) => ({
+            ...prev,
+            email: prev.email
+                ? {
+                    ...prev.email,
+                    values: (() => {
+                        const nextValues = new Values(values.initialValues);
+                        nextValues.setValue(name, { value, source: "user" });
+                        return nextValues;
+                    })(),
+                }
+                : prev.email,
+        }));
+    }, [setEditorState, values]);
+
+    const reviewVariableNames = useMemo(() => {
+        return getReviewVariableNames(variables, values, showHidden, EMAIL_EDIT_VALUES);
+    }, [showHidden, values, variables]);
+
+    const tableData = useMemo<TableData>(() => ({
+        head: ['Variable', 'Value'],
+        body: reviewVariableNames.map((name, index) => {
+            const value = values?.resolveValue(name, true, true);
+            const displayValue = values?.isFetching(name)
+                ? <Loader color="black" type="dots" opacity={0.1} />
+                : <VariableInput variableName={name} value={value} index={index} setValue={(nextValue) => setReviewedValue(name, nextValue)} variant="unstyled" highlightMissing={false} />;
+
+            return [name, displayValue];
+        }),
+    }), [reviewVariableNames, setReviewedValue, values]);
+
+    const handleUploadedState = (retry: () => void, force: boolean) => {
+        if (!isUploaded || force) {
+            return false;
+        }
+
+        showMessage('Deleting While Uploaded', {
+            templateId,
+            campaignId,
+            deleteEmail: retry,
+        });
+        return true;
+    };
+
+    const refreshEmail = async ({ keepUserValues, force = false }: { keepUserValues: boolean, force?: boolean }) => {
+        if (handleUploadedState(() => refreshEmail({ keepUserValues, force: true }), force)) {
+            return;
+        }
+        if (isLoading) {
+            return;
+        }
+
+        setIsLoading(true);
+
+        const emailId = editorState.email?.name ?? undefined;
+        const userValues = keepUserValues ? values?.source('user') : null;
+        const refreshedEmail = hydrateReviewedEmail((await getEmailFromSchedule(emailId, true)) ?? undefined, userValues);
+        const nextEmail = refreshedEmail ? new Email(refreshedEmail.values, refreshedEmail) : undefined;
+
+        if (nextEmail) {
+            setEditorState((prev) => ({
+                ...prev,
+                email: mergeReviewEmailState(prev.email, nextEmail),
+            }));
+        }
+
+        setIsLoading(false);
+        setHasResolvedRemote(false);
+    };
+
+    const handleDelete = async (force: boolean = false) => {
+        if (handleUploadedState(() => handleDelete(true), force)) {
+            return;
+        }
+
+        deleteEmail(editorState.email?.airtableId ?? editorState.email?.name);
+        setEditorState({ step: 0 });
+    };
+
+    const handleSubmit = async () => {
+        if (!values) {
+            return;
+        }
+
+        await values.populateRemote();
+        setEditorState((prev) => ({
+            ...prev,
+            step: 2,
+            email: { ...prev.email, values },
+        }));
+    };
+
+    useEffect(() => {
         if (!hasResolvedRemote && values) {
             values.populateRemote();
             setHasResolvedRemote(true);
@@ -56,130 +150,6 @@ export function ValueReview() {
 
     if (!values)
       return <></>;
-
-    const tableData: TableData = {
-        head: ['Variable', 'Value'],
-        body: variables.getDisplayVariables(values).map((variable, i) => {
-            const name = variable.name.replaceAll('*', '');
-            let displayValue, value = values.resolveValue(name, true, true);
-            if (name === 'id') return [];
-            if (!showHidden && (values.isHidden(name) || PRE_APPROVED_VALUES.includes(name) || EMAIL_EDIT_VALUES.includes(name)))
-                return [];
-
-
-            const setValue = (value: any) => {
-                values.setValue(name, { value: value, source: 'user' });
-                setEditorState({ ...editorState, email: { ...editorState.email, values: new Values(values.initialValues) } });
-            }
-
-            if (values.isFetching(name))
-                displayValue = (<Loader color="black" type="dots" opacity={0.1} />);
-            else
-                displayValue = (<VariableInput variableName={name} value={value} index={i} setValue={setValue} variant="unstyled" highlightMissing={false} />)
-
-            return [
-                name,
-                displayValue
-            ]
-        }),
-    }
-
-    const templateId = useMemo(() => editorState.email?.templateId, [editorState.email]);
-    const campaignId = useMemo(() => editorState.email?.campaignId, [editorState.email]);
-
-    const handleDelete = async (force: boolean = false) => {
-        console.log('Deleting email: ', editorState.email?.name, ' from state: ', editorState);
-
-        if ((templateId || campaignId) && !force)
-            return showMessage('Deleting While Uploaded', {
-                templateId: templateId,
-                campaignId: campaignId,
-                deleteEmail: () => handleDelete(true),
-            });
-
-        deleteEmail(editorState.email?.airtableId ?? editorState.email?.name);
-        setEditorState({ step: 0 });
-    }
-
-    const handleReset = async (force: boolean = false) => {
-        if ((templateId || campaignId) && !force)
-            return showMessage('Deleting While Uploaded', {
-                templateId: templateId,
-                campaignId: campaignId,
-                deleteEmail: () => handleReset(true),
-            });
-
-        if (isLoading) return;
-        setIsLoading(true);
-
-
-        const emailId = editorState.email?.name;
-        const newEmailStr = await getEmailFromSchedule(emailId, true);
-        let newEmail = JSON.parse(newEmailStr ?? '{}');
-        if (newEmail && newEmail.values) {
-            newEmail = new Email(newEmail.values, newEmail);
-            newEmail.values.setValue('Last Populated', { value: new Date(), source: 'remote' });
-
-            console.log('Refreshing email: ', newEmail, ' from state: ', editorState);
-            setEditorState({ ...editorState, email: { ...editorState.email, ...newEmail, referenceDocURL: editorState.email?.referenceDocURL, notionURL: editorState.email?.notionURL, notionId: editorState.email?.notionId } });
-            setIsLoading(false);
-            setHasResolvedRemote(false);
-
-        } else {
-            console.log('Error refreshing email: ', newEmail, ' from state: ', editorState);
-            setIsLoading(false);
-            setHasResolvedRemote(false);
-
-        }
-    }
-
-    const handleRefresh = async (force: boolean = false) => {
-        if ((templateId || campaignId) && !force)
-            return showMessage('Deleting While Uploaded', {
-                templateId: templateId,
-                campaignId: campaignId,
-                deleteEmail: () => handleRefresh(true),
-            });
-
-        if (isLoading) return;
-        setIsLoading(true);
-
-        const userValues = values.source('user');
-        console.log('Refreshing email with user values: ', userValues.asDict(), ' from state: ', editorState);
-
-        const emailId = editorState.email?.name;
-        const newEmailStr = await getEmailFromSchedule(emailId, true);
-        let newEmail = JSON.parse(newEmailStr ?? '{}');
-        if (newEmail && newEmail.values) {
-            newEmail = new Email(newEmail.values, newEmail);
-            newEmail.values.setValue('Last Populated', { value: new Date(), source: 'remote' });
-
-            userValues.initialValues.map((value) => {
-                newEmail.values.addValue(value.name, { value: value.getCurrentValue(), source: 'user' });
-            });
-
-            console.log('Refreshing email: ', newEmail.values.getValueObj('title'), ' from state: ', editorState);
-            setEditorState({ ...editorState, email: { ...editorState.email, ...newEmail, referenceDocURL: editorState.email?.referenceDocURL, notionURL: editorState.email?.notionURL, notionId: editorState.email?.notionId } });
-            setIsLoading(false);
-            setHasResolvedRemote(false);
-        } else {
-            console.log('Error refreshing email: ', newEmail, ' from state: ', editorState);
-            setIsLoading(false);
-            setHasResolvedRemote(false);
-        }
-    }
-
-    // const handleBack = () => {
-    //     setEditorState({ ...editorState, step: 0 });
-    //     console.log('Returning to state: ', { ...editorState, step: 0 });
-    // }
-
-    const handleSubmit = async () => {
-        console.log('Submitting values: ', values);
-        await values.populateRemote();
-        setEditorState({ ...editorState, step: 2, email: { ...editorState.email, values: values } });
-        console.log('Approved values. Editor state: ', { ...editorState, step: 2 });
-    }
 
     return (
         <Flex align="center" justify="center" direction='column' className="w-full h-full " gap={20}>
@@ -205,10 +175,10 @@ export function ValueReview() {
                         <Box className="absolute " top={-34} left={-2.5} ml={4} >
                             <RemoteSource
                                 name="Airtable"
-                                icon={<Flex className="" justify='center' align='center' w={16} h={16} mr={-2} ml={-4}><Image src='./interface/airtable.png' h={12} w={12} /></Flex>}
+                                icon={<Flex className="" justify='center' align='center' w={16} h={16} mr={-2} ml={-4}><Image src='./interface/airtable.png' alt="Airtable" h={12} w={12} /></Flex>}
                                 edit={() => openPopup(AIRTABLE_LINK)}
-                                refresh={() => handleRefresh()}
-                                date={values?.resolveValue('Last Populated', true)}
+                                refresh={() => refreshEmail({ keepUserValues: true })}
+                                date={values?.resolveValue('Last Populated', true) ? new Date(values.resolveValue('Last Populated', true) ?? '') : undefined}
                                 className="!border-gray-200 !bg-gray-0 border-1 "
                                 refreshMessage="Reset"
                                 isLoading={isLoading}
@@ -228,7 +198,7 @@ export function ValueReview() {
                                     <Table data={tableData} />
                                     <Flex className="w-full" align="center" justify="space-between" gap={10}>
                                         <Button variant="outline" color="red.7" c='red.7' onClick={() => handleDelete()}>Delete</Button>
-                                        <Button variant="light" color="gray" onClick={() => handleReset()}>Reset</Button>
+                                        <Button variant="light" color="gray" onClick={() => refreshEmail({ keepUserValues: false })}>Reset</Button>
                                         <Button variant="filled" className="ml-auto " onClick={handleSubmit} disabled={!hasResolvedRemote || !template}>{template ? 'Approve Values' : 'Needs Working Template'}</Button>
                                     </Flex>
                                 </>
@@ -239,8 +209,3 @@ export function ValueReview() {
         </Flex >
     );
 }
-
-
-
-
-

@@ -1,234 +1,52 @@
 import { EmailMenu } from "@/app/components/email/action-menu";
 import { RemoteSource } from "@/app/components/remote/step-template";
 import { DAY_OF_WEEK_COLOR, PROGRAM_COLORS, TIME_OF_DAY_COLOR } from "@/config/app-settings";
-import { hasStringInLocalStorage, listKeysInLocalStorage, loadStringFromLocalStorage, saveStringToLocalStorage } from "@/domain/browser/localStorage";
 import { EditorContext, GlobalSettingsContext } from "@/domain/context";
 import { shortenIdentifier } from "@/domain/email/identifiers/parsePrograms";
 import { isPreApprovedTemplate, SavedEmailsContext } from "@/domain/email/save/saveData";
-import { getEmailFromSchedule } from "@/domain/email/schedule/scheduleActions";
-import { DAYS_IN_PAST, EMAILS_IN_PAGE, Session } from "@/domain/email/schedule/sessions";
-import { createVariableEdits } from "@/domain/integrations/google-drive/collabNotes";
-import { createSiblingGoogleDoc, getGoogleDocContentByUrl } from "@/domain/integrations/google-drive/googleActions";
-import { saveNotesDoc } from "@/domain/integrations/google-drive/notesActions";
-import { createReferenceDoc } from "@/domain/integrations/google-drive/reference-doc";
-import { AIRTABLE_LINK, createGoogleDocLink } from "@/domain/integrations/links";
-import { createNotionCardForEmail } from "@/domain/integrations/notion/cards";
+import {
+    findSavedStateForEmail,
+} from "@/domain/email/schedule/client-state";
+import {
+    createScheduleEntryCollabNotes,
+    createScheduleEntryNotionCard,
+    startScheduleEmailEntry,
+} from "@/domain/email/schedule/entry-actions";
+import {
+    getScheduleEntrySendDateMessage,
+    shouldHideFinishedScheduleEntry,
+    shouldShowCollabNotes,
+    shouldShowNotionCard,
+} from "@/domain/email/schedule/entry-state";
+import { Session } from "@/domain/email/schedule/sessions";
+import { AIRTABLE_LINK } from "@/domain/integrations/links";
 import { openPopup } from "@/domain/interface/popup";
-import { EditorState, Email, getStatusFromEmail, STATUS_COLORS } from "@/domain/schema";
-import { Values } from "@/domain/values/valueCollection";
-import { normalizeName } from "@/domain/variables/normalize";
-import { Variables } from "@/domain/variables/variableCollection";
+import { Email, getStatusFromEmail, STATUS_COLORS } from "@/domain/schema";
 import { ActionIcon, Badge, Button, Flex, Image, Loader, Modal, Pill, Progress, ScrollArea, TagsInput, Text } from "@mantine/core";
 import { IconArrowRight, IconBrandTelegram, IconCalendarPlus, IconCalendarWeekFilled, IconCheck, IconClock, IconDots, IconEdit, IconFilePlus, IconMailFilled, IconMailPlus, IconRefresh, IconRosetteDiscountCheck, IconRosetteDiscountCheckOff, IconSearch } from "@tabler/icons-react";
 import moment from "moment-timezone";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AuthStatus } from "../publish/publish";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { AuthStatus } from "../publish/publish-auth-status";
 import { EmailCreator } from "./selector-manual";
+import { useScheduleBrowser } from "./use-schedule-browser";
 
 export function EmailSchedule() {
-    const [loadedEmails, setLoadedEmails] = useState<{ email?: Email | undefined; session?: Session | undefined; emailType?: string | undefined; }[] | null>(null);
-    const totalEmails = useRef<number>(0);
-    const [savedStates, deleteEmail] = useContext(SavedEmailsContext);
-
-    const isLoading = useRef(false);
-
-    const [sessionOffset, setSessionOffset] = useState<number>(0);
-    const [refresh, setRefresh] = useState(false);
-    const loadedSessions = useRef<string[]>([]);
-
-    const [hideFinished, setHideFinished] = useState(loadStringFromLocalStorage('hideFinished') === 'true');
-    useEffect(() => {
-        saveStringToLocalStorage('hideFinished', hideFinished ? 'true' : 'false');
-    }, [hideFinished]);
-
-    const [searchQuery, setSearchQuery] = useState<string[] | null>(null);
-    if (searchQuery === null) {
-        const string = hasStringInLocalStorage('scheduleSearch') ? loadStringFromLocalStorage('scheduleSearch') : '[]';
-        const savedSearch = JSON.parse(string) ?? [];
-        setSearchQuery(savedSearch);
-    }
-
-    const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
-
-    const ref = useRef<HTMLDivElement | null>(null);
-
-    useEffect(() => {
-        async function fetchSchedule() {
-            console.log('[SCHEDULE] Fetching schedule with offset ' + sessionOffset + ', refresh ' + refresh + ', searchQuery ' + searchQuery + '\nAlready loaded sessions: ' + loadedSessions.current.join(', '));
-
-            if (refresh) {
-                setSessionOffset(0);
-                loadedSessions.current = [];
-                const keys = listKeysInLocalStorage();
-                keys.forEach((key) => {
-                    if (key.startsWith('schedule?')) {
-                        console.log('[SCHEDULE] Removing cache for ' + key);
-                        localStorage.removeItem(key);
-                    }
-                });
-            }
-
-            if (isLoading.current && !refresh) return;
-
-            if (searchQuery !== null && searchQuery.length > 0) {
-                saveStringToLocalStorage('scheduleSearch', JSON.stringify(searchQuery));
-            } else {
-                saveStringToLocalStorage('scheduleSearch', '[]');
-            }
-
-            isLoading.current = true;
-            const params = new URLSearchParams({ sessionOffset: sessionOffset + '', refresh: refresh ? 'true' : 'false', searchQuery: searchQuery?.join(',') ?? '' });
-            const cacheKey = sessionOffset + '+' + searchQuery?.join(',');
-
-            if (loadedSessions.current.includes(cacheKey) && !refresh) {
-                console.log('[SCHEDULE] Already loaded schedule with params ' + cacheKey);
-                isLoading.current = false;
-                return;
-            }
-            loadedSessions.current.push(cacheKey);
-
-            let data: {
-                emails: string;
-                offset: number;
-                totalEmails: number;
-            };
-
-            if (!refresh && hasStringInLocalStorage('schedule?' + cacheKey)) {
-                console.log('[SCHEDULE] Hit cache for schedule with params ' + cacheKey);
-                data = JSON.parse(loadStringFromLocalStorage('schedule?' + cacheKey));
-            }
-            else
-                data = (await (await fetch('/api/schedule?' + params)).json());
-
-            totalEmails.current = data?.totalEmails ?? 0;
-            let newEmails = JSON.parse(data.emails) ?? [];
-            newEmails = newEmails.map((email: { email?: Email | undefined; session?: Session | undefined; emailType?: string | undefined; }) => ({
-                ...email,
-                email: email.email ? new Email(email.email.values, email.email) : undefined,
-                session: email.session,
-            }));
-
-            setLoadedEmails((prev) => {
-
-                let emailsBefore = prev?.slice(0, data.offset) ?? [];
-                if (data.offset === 0)
-                    emailsBefore = [];
-
-                let emailsAfter = prev?.slice(data.offset + EMAILS_IN_PAGE) ?? [];
-
-                console.log('[SCHEDULE] Loaded ' + newEmails.length + ' emails (' + data.offset + ' -> ' + (data.offset + EMAILS_IN_PAGE) + ') out of ' + totalEmails.current + ' - schedule is [' + emailsBefore.length + ' old + ' + (newEmails ?? []).length + ' new + ' + emailsAfter.length + ' old]', prev, emailsBefore.concat((newEmails ?? []), emailsAfter));
-
-
-                return emailsBefore.concat((newEmails ?? []), emailsAfter) ?? newEmails ?? []
-            });
-
-            console.log('[SCHEDULE] Saving cache for schedule with params ' + cacheKey);
-            saveStringToLocalStorage('schedule?' + cacheKey, JSON.stringify(data));
-
-            isLoading.current = false;
-
-            if (refresh)
-                setLastRefreshed(moment().toDate());
-
-            setRefresh(false);
-        }
-
-        setTimeout(() => {
-            fetchSchedule();
-        }, 400);
-    }, [refresh, sessionOffset, searchQuery]);
-
-    useEffect(() => {
-        handleScroll();
-    }, [loadedEmails, searchQuery]);
-
-    useEffect(() => {
-        setTimeout(() => {
-            console.log('[SCROLL] Restoring scroll position to ', loadStringFromLocalStorage('scheduleScroll'));
-            const scrollHeight = loadStringFromLocalStorage('scheduleScroll');
-            if (ref.current && scrollHeight) ref.current.scrollTo(0, parseInt(scrollHeight));
-        }, 1000)
-    }, [isLoading.current, ref.current]);
-
-    const inBoundary = useRef<boolean>(false);
-
-    const handleScroll = async () => {
-        if (!loadedEmails || !ref.current) return;
-        const clientHeight = ref.current?.getBoundingClientRect().height;
-        const scrollTop = ref.current?.scrollTop;
-        const scrollHeight = ref.current?.scrollHeight;
-        saveStringToLocalStorage('scheduleScroll', scrollTop + '');
-
-        if (scrollTop + clientHeight >= scrollHeight - 1000) {
-            if (inBoundary.current) return;
-            if (isLoading.current) return;
-
-            inBoundary.current = true;
-            setSessionOffset((prevCount) => Math.min(prevCount + EMAILS_IN_PAGE, totalEmails.current ?? 0));
-        } else {
-            inBoundary.current = false;
-        }
-    }
-
-    const handleRefresh = async () => {
-        setLoadedEmails(null);
-        setSessionOffset(0);
-        setRefresh(true);
-    }
-
-    const handleSearch = (v: string[]) => {
-        setSearchQuery(v);
-        setSessionOffset(0);
-        setLoadedEmails(null);
-    }
-
-    const [createManual, setCreateManual] = useState(false);
-
-    const handleClose = () => {
-        setCreateManual(false);
-    }
-
-    const manualEmails = useMemo(() => {
-        const manualEmails = savedStates.filter((session) => {
-            if (!(session && session.email && session.email.values?.hasValueFor('Creation Type'))) return false;
-            const date = session.email.values?.resolveValue('Send Date', true);
-            const daysAway = date ? moment(date).dayOfYear() - moment().dayOfYear() : null;
-            if (daysAway !== null && daysAway < -1 * DAYS_IN_PAST)
-                return false;
-
-            if (!loadedEmails) return false;
-            const lastDate = loadedEmails[loadedEmails.length - 1]?.email?.values?.resolveValue('Send Date', true);
-            if (lastDate && moment(date).isAfter(moment(lastDate)))
-                return false;
-
-            if (searchQuery?.length === 0) return true;
-            return searchQuery?.filter((query) => {
-                return !(
-                    JSON.stringify(session.email).toLowerCase()?.includes(query.toLowerCase())
-                );
-            }).length === 0;
-        });
-
-        return manualEmails.map((email) => ({ email: email.email, session: undefined }));
-    }, [JSON.stringify(savedStates)]);
-
-    const sessionsByEmail = useMemo(() => {
-        if (!loadedEmails) return null;
-
-        const allEmailsBySession = loadedEmails?.concat(manualEmails) ?? manualEmails ?? [];
-
-        const sortedEmailsBySession = allEmailsBySession.sort((a, b) => {
-            const dateA = moment((a.email as Email)?.values?.resolveValue('Send Date', true));
-            const dateB = moment((b.email as Email)?.values?.resolveValue('Send Date', true));
-            return dateA.diff(dateB);
-        });
-
-        return sortedEmailsBySession;
-    }, [loadedEmails, manualEmails, refresh, hideFinished]);
-
-    console.log('Rendering. total emails ' + sessionsByEmail?.length + ', offset ' + sessionOffset + ', searchQuery ' + searchQuery + ', refresh ' + refresh, sessionsByEmail);
-    const className = ' !bg-gray-300';
-
+    const [savedStates] = useContext(SavedEmailsContext);
+    const {
+        createManual,
+        closeManualCreator,
+        handleRefresh,
+        handleScroll,
+        handleSearch,
+        hideFinished,
+        lastRefreshed,
+        openManualCreator,
+        ref,
+        searchQuery,
+        sessionsByEmail,
+        setHideFinished,
+        totalEmails,
+    } = useScheduleBrowser(savedStates);
     return (
         <Flex align="center" justify="center" direction='column' className="relative w-full h-screen p-20" gap={20}>
             <Flex align="start" direction='column' justify="center" className="h-full" gap={20}>
@@ -239,7 +57,7 @@ export function EmailSchedule() {
                     <Flex className=" absolute " top={-35} left={-5} ml={4} justify='space-between' w='38rem' dir="row" align='center' >
                         <RemoteSource
                             name="Airtable"
-                            icon={<Flex className="" justify='center' align='center' w={16} h={16} mr={-2} ml={-4}><Image src='./interface/airtable.png' h={12} w={12} /></Flex>}
+                            icon={<Flex className="" justify='center' align='center' w={16} h={16} mr={-2} ml={-4}><Image src='./interface/airtable.png' alt="Airtable" h={12} w={12} /></Flex>}
                             edit={() => openPopup(AIRTABLE_LINK)}
                             refresh={handleRefresh}
                             date={lastRefreshed}
@@ -253,9 +71,9 @@ export function EmailSchedule() {
                         <ActionIcon variant="light" color='gray.5' w={36} h={36} onClick={handleRefresh}><IconRefresh size={24} /></ActionIcon>
                         <ActionIcon variant="light" color='gray.5' w={36} h={36} onClick={() => setHideFinished(!hideFinished)}>{!hideFinished ? <IconRosetteDiscountCheck size={24} /> : <IconRosetteDiscountCheckOff size={24} />}</ActionIcon>
 
-                        <Button variant="outline" color="blue" ml='auto' mr={16} onClick={() => setCreateManual(true)} leftSection={<IconMailPlus size={20} strokeWidth={2.5} />} >Add Email</Button>
+                        <Button variant="outline" color="blue" ml='auto' mr={16} onClick={openManualCreator} leftSection={<IconMailPlus size={20} strokeWidth={2.5} />} >Add Email</Button>
                     </Flex>
-                    <Modal opened={createManual} onClose={handleClose} classNames={{ content: " border-gray-200 rounded-xl w-96 bg-gray-50 border-1 p-3 overflow-visible", title: " !font-bold" }} styles={{ content: { minHeight: '32rem' } }} title='New Email' centered>
+                    <Modal opened={createManual} onClose={closeManualCreator} classNames={{ content: " border-gray-200 rounded-xl w-96 bg-gray-50 border-1 p-3 overflow-visible", title: " !font-bold" }} styles={{ content: { minHeight: '32rem' } }} title='New Email' centered>
                         <EmailCreator />
                     </Modal>
                     <ScrollArea className="max-w-full w-full overflow-x-hidden h-full " onBottomReached={handleScroll} scrollbars="y" viewportRef={ref} type="hover" >
@@ -273,7 +91,7 @@ export function EmailSchedule() {
                                 )
                             }) : <Flex className="w-full min-h-96" justify="center" align="center"><TimedProgress seconds={15} /></Flex>}
                         </Flex>
-                        {sessionsByEmail && sessionsByEmail.length > 0 && sessionsByEmail.length < totalEmails.current ? <Loader className=" my-6 ml-auto mr-auto" color="blue" size="md" type="bars" /> : null}
+                        {sessionsByEmail && sessionsByEmail.length > 0 && sessionsByEmail.length < totalEmails ? <Loader className=" my-6 ml-auto mr-auto" color="blue" size="md" type="bars" /> : null}
                     </ScrollArea>
                 </Flex >
             </Flex>
@@ -293,7 +111,7 @@ function TimedProgress({ seconds }: { seconds: number }) {
             });
         }, intervalTime);
         return () => clearInterval(interval);
-    }, []);
+    }, [seconds]);
 
     return (
         <Progress value={progress} transitionDuration={intervalTime * 2} w="100%" h={10} mx={20} />
@@ -303,10 +121,8 @@ function TimedProgress({ seconds }: { seconds: number }) {
 function SessionEntry({ session, email, emailType, hideFinished }: { session: Session, email?: Email, emailType?: string, hideFinished?: boolean }) {
     const colorMain = PROGRAM_COLORS[session.Program as keyof typeof PROGRAM_COLORS] + '44';
     const colorPill = PROGRAM_COLORS[session.Program as keyof typeof PROGRAM_COLORS] + 'ff';
-    const sessionDateMessage = useMemo(() => {
-        return moment(session["Session Date"])?.format('ddd, MMM D');
-    }, [])
-    const [savedStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
+    const sessionDateMessage = moment(session["Session Date"])?.format('ddd, MMM D');
+    const [savedStates] = useContext(SavedEmailsContext);
 
 
     const emails = {
@@ -314,14 +130,7 @@ function SessionEntry({ session, email, emailType, hideFinished }: { session: Se
     }
 
 
-    const emailSave = useMemo(() => {
-        if (!email || !email.values || !savedStates) return null;
-        const saveName = email.values.resolveValue('Email ID', true);
-        const saveState = savedStates.find((state) => {
-            return state && normalizeName(state.email?.name) === normalizeName(saveName)
-        });
-        return saveState;
-    }, [email, savedStates]);
+    const emailSave = useMemo(() => findSavedStateForEmail(savedStates, email), [email, savedStates]);
 
     const status = getStatusFromEmail(emailSave?.email);
 
@@ -432,13 +241,11 @@ function SessionEntry({ session, email, emailType, hideFinished }: { session: Se
 }
 
 function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: boolean }) {
-    const [editorState, setEditorState, isLoading, setEditorStateDelayed] = useContext(EditorContext);
-    const [savedStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
+    const [, , , setEditorStateDelayed] = useContext(EditorContext);
+    const [savedStates, loadEmail, , editEmail] = useContext(SavedEmailsContext);
     const [globalSettings] = useContext(GlobalSettingsContext);
     const [hovering, setHovering] = useState(false);
     const [isStarting, setIsStarting] = useState(false);
-
-    useEffect(() => { }, [JSON.stringify(savedStates)]);
 
     const program = email.values?.getCurrentValue('Program');
     const colorMain = PROGRAM_COLORS[program as keyof typeof PROGRAM_COLORS] + '22';
@@ -450,85 +257,30 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
     const isManual = email.values?.getCurrentValue('Creation Type') === 'manual';
 
     const sendDateMoment = sendDate ? moment(sendDate) : null;
-    const sendTimeMessage = sendDate ? moment(sendDate).format('h:mma') : null;
-    const daysAway = sendDate ? moment(sendDate).dayOfYear() - moment().dayOfYear() : null;
-    const daysAwayMessage = daysAway !== null ?
-        (daysAway === 0 ?
-            `Today`
-            : (daysAway > 0 ?
-                `in ${daysAway} days`
-                : `${-daysAway} days ago`))
-        : null;
-
-    const sendDateMessage = useMemo(() => {
-        if (!sendDateMoment) return null;
-        const day1 = sendDateMoment.dayOfYear();
-        const day2 = moment().dayOfYear();
-        if (day1 === day2) return 'Today';
-        if (day1 - 1 === day2) return 'Tomorrow';
-        return sendDateMoment?.format('ddd, MMM D');
-    }, [])
+    const sendDateMessage = getScheduleEntrySendDateMessage(sendDate);
 
 
-    const emailSave = useMemo(() => {
-        if (!email || !email.values || !savedStates) return null;
-        const saveName = email.values.resolveValue('Email ID', true);
-        const saveState = savedStates.find((state) => {
-            return state && normalizeName(state.email?.name) === normalizeName(saveName)
-        });
-        return saveState;
-    }, [email, savedStates]);
+    const emailSave = useMemo(() => findSavedStateForEmail(savedStates, email), [email, savedStates]);
 
 
     const handleSubmit = async () => {
-        console.log('[EMAIL-SELECTOR] Submitting email. Existing save: ', emailSave, ' Schedule instance: ', email, ' All saves: ', savedStates);
-        if (!emailSave) {
-            console.log('Starting an email as ', email);
-            email.values?.setValue('Last Populated', { value: new Date(), source: 'remote' });
-
-            setIsStarting(true);
-            const newEmailStr = await getEmailFromSchedule(email.values?.resolveValue('Email ID', true) ?? '') ?? '{}';
-            const newEmail = new Email(JSON.parse(newEmailStr)?.values, JSON.parse(newEmailStr));
-
-            newEmail.uuid = crypto.randomUUID();
-            console.log('Creating email with ID:', newEmail.uuid);
-
-            setEditorStateDelayed({ step: 1, email: newEmail });
-        } else {
-            if (emailSave.email && !emailSave.email?.uuid)
-                emailSave.email.uuid = crypto.randomUUID();
-
-            if (emailSave.email?.isPreliminary) {
-                console.log('Starting with a preliminary email: ', emailSave.email);
-
-                email.values?.addValue('Collab Notes Link', { value: emailSave.email?.values?.getCurrentValue('Collab Notes Link'), source: 'user' });
-                email.values?.addValue('Collab PDF Link', { value: emailSave.email?.values?.getCurrentValue('Collab PDF Link'), source: 'user' });
-
-                console.log('Transferred Collab Notes Link and PDF Link from preliminary email', emailSave.email?.values?.getCurrentValue('Collab Notes Link') + ' -> ' + email.values?.getCurrentValue('Collab Notes Link') + '\n' +
-                    emailSave.email?.values?.getCurrentValue('Collab PDF Link') + ' -> ' + email.values?.getCurrentValue('Collab PDF Link'));
-
-                console.log('Setting editor state to', { step: 1, email: { ...emailSave.email, isPreliminary: false, values: email.values } });
-                console.log('Creating email with ID:', emailSave.email.uuid);
-
-                setEditorStateDelayed({ step: 1, email: { ...emailSave.email, isPreliminary: false, values: email.values } });
-            }
-            else
-                setEditorStateDelayed(emailSave);
+        setIsStarting(true);
+        try {
+            const nextState = await startScheduleEmailEntry(email, emailSave);
+            setEditorStateDelayed(nextState);
+        } finally {
+            setIsStarting(false);
         }
     };
 
     const emailStatus = getStatusFromEmail(isManual ? email : emailSave?.email);
 
 
-    const isPreApproved = useMemo(() => {
-        if (!emailSave || !emailSave.email) return false;
-        return isPreApprovedTemplate(emailSave.email.template, savedStates);
-    }, [emailSave]);
+    const isPreApproved = emailSave?.email
+        ? isPreApprovedTemplate(emailSave.email.template, savedStates)
+        : false;
 
-    const needsNotionCard = useMemo(() => {
-        if (!emailSave || !emailSave.email) return true;
-        return (!emailSave.email.notionURL || emailSave.email.notionURL.length == 0) && emailStatus !== 'Scheduled' && emailStatus !== 'Sent';
-    }, [emailSave]);
+    const needsNotionCard = shouldShowNotionCard(emailSave?.email, emailStatus);
 
     const [cardPending, setCardPending] = useState(false);
 
@@ -536,147 +288,47 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
         if (cardPending) return;
 
         setCardPending(true);
-        let state: EditorState = await loadEmail(email?.values?.resolveValue('Email ID', true) ?? '') ?? { step: 1, email: { ...email, isPreliminary: true, uuid: crypto.randomUUID() } };
-
-        if (!state || !state.email) {
-            console.error('No state to create Notion card for email', email);
+        try {
+            await createScheduleEntryNotionCard({
+                email,
+                loadEmail,
+                editEmail,
+                googleAccessToken: globalSettings.googleAccessToken,
+                isPreApproved,
+            });
+        } catch (error) {
+            console.error("Failed to create Notion card for email", email, error);
+        } finally {
             setCardPending(false);
-            return;
         }
-
-        state.email.values = new Values(state.email.values?.initialValues);
-
-        let newEmail = await createReferenceDoc(state?.email ?? email, globalSettings.googleAccessToken ?? '');
-        console.log('[INLINE-NOTION] Created reference doc for email', newEmail);
-
-
-        newEmail = await createNotionCardForEmail(newEmail, isPreApproved);
-        if (!newEmail) {
-            console.error('Failed to create Notion card for email', email);
-            return;
-        }
-        console.log('[INLINE-NOTION] Created Notion card for email', newEmail);
-
-        const newState = {
-            ...state,
-            email: newEmail
-        };
-
-        await editEmail(newState);
-        console.log('[INLINE-NOTION] Saved email with new Notion card', newState);
-
-        setCardPending(false);
-    }
+    };
 
     const [notesPending, setNotesPending] = useState(false);
     const [madeNotes, setMadeNotes] = useState(false);
 
-    const needsCollabNotes = useMemo(() => {
-        if (madeNotes) return false;
-
-        let state = emailSave?.email ?? email;
-
-        const usesCollabNotes = state?.values?.getCurrentValue('Uses Collab Notes') === 'Uses Collab Notes';
-
-        if (!usesCollabNotes) return false;
-
-        const collabNotes = state?.values?.getCurrentValue('Collab Notes Link');
-        if (!collabNotes || collabNotes.length === 0)
-            return true;
-
-    }, [email, emailSave]);
+    const needsCollabNotes = shouldShowCollabNotes(emailSave?.email ?? email, madeNotes);
 
     const createCollabNotes = async () => {
         if (notesPending) return;
 
         setNotesPending(true);
-        let state: EditorState = await loadEmail(email?.values?.resolveValue('Email ID', true) ?? '') ?? { step: 1, email: { ...email, isPreliminary: true, uuid: crypto.randomUUID() } };
-
-
-        const values = new Values(state?.email?.values?.initialValues);
-        if (!values)
-            return console.error('No values for email', email);
-
-        const sourceDoc = values.resolveValue("Source Collab Notes Doc", true) ?? '';
-        if (!sourceDoc || sourceDoc.length === 0) {
-            console.error('No source doc for collab notes', email);
+        try {
+            await createScheduleEntryCollabNotes({
+                email,
+                loadEmail,
+                editEmail,
+                googleAccessToken: globalSettings.googleAccessToken,
+            });
+            setMadeNotes(true);
+        } catch (error) {
+            console.error("Failed to create collab notes for email", email, error);
+        } finally {
             setNotesPending(false);
-            return;
         }
-        console.log("[INLINE-NOTES] Creating collab notes from source doc", sourceDoc);
-
-        const contentRes = await getGoogleDocContentByUrl(sourceDoc, globalSettings.googleAccessToken ?? '');
-
-        if (!contentRes.success || !contentRes.content || !contentRes.title) {
-            console.log("Error getting doc content", contentRes.error);
-            return;
-        }
-        console.log("[INLINE-NOTES] Got content for collab notes doc", contentRes.title);
-
-        const requests = createVariableEdits(contentRes, values);
-
-        const newTitle = new Variables(contentRes.title).resolveWith(values);
-
-        const createRes = await createSiblingGoogleDoc(sourceDoc, newTitle, requests, globalSettings.googleAccessToken ?? '');
-
-        const { success, newFileId, error } = createRes;
-        if (!success || !newFileId) {
-            console.log("Error creating sibling doc", error);
-            return;
-        }
-        console.log("[INLINE-NOTES] Created collab notes doc", createRes);
+    };
 
 
-        const url = createGoogleDocLink(newFileId);
-
-        console.log("[INLINE-NOTES] Created new collaborative notes doc: ", url);
-        values.setValue('Collab Notes Link', { value: url, source: 'user' });
-
-        if (!state) {
-            console.error('No state to edit email with new collab notes', email);
-            setNotesPending(false);
-            return;
-        }
-
-        const notesName = values.resolveValue('Collab Notes ID', true) ?? '';
-        let pdfUrl = values.resolveValue('Collab PDF Link', true) ?? '';
-        let ids = [values.resolveValue('id', true)];
-        let originalIds = [values.resolveValue('Original ID', true)];
-
-        if (values.getCurrentValue('Is Combined Workshop Session') === 'Is Combined Workshop Session') {
-            ids = [values.getCurrentValue('Lecture ID'), values.getCurrentValue('Coaching ID')];
-            originalIds = [values.getCurrentValue('Original Lecture ID'), values.getCurrentValue('Original Coaching ID')];
-        }
-        if (values.getCurrentValue('Is Combined Options Session') === 'Is Combined Options Session') {
-            ids = [values.getCurrentValue('First ID'), values.getCurrentValue('Second ID')];
-            originalIds = [values.getCurrentValue('Original First ID'), values.getCurrentValue('Original Second ID')];
-        }
-
-        const pdfRes = await saveNotesDoc(notesName, url, ids, values.resolveValue('Calendar Table ID', true), originalIds, pdfUrl);
-        console.log("[INLINE-NOTES] Saved notes doc as PDF", pdfRes);
-
-        if (!pdfRes.success) {
-            console.log("Error saving notes doc", pdfRes.error);
-            return;
-        }
-        pdfUrl = pdfRes.pdfUrl;
-
-        values.setValue('Collab PDF Link', { value: pdfUrl, source: 'user' });
-
-        const newState = {
-            ...state,
-            email: { ...state.email, values: new Values(values.initialValues) }
-        };
-
-        await editEmail(newState);
-        setMadeNotes(true);
-        console.log("[INLINE-NOTES] Edited email with new collab notes", newState);
-
-        setNotesPending(false);
-    }
-
-
-    const button = useMemo(() => {
+    const button = (() => {
         const sharedProps = {
             h: 24,
             onMouseUp: handleSubmit,
@@ -704,11 +356,11 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
         if (emailStatus === 'Sent')
             return <Button {...sharedProps} pl={10} leftSection={<IconCheck size={16} strokeWidth={3} className=" -mr-0.5" />}>Done</Button>;
         return <Button h={24} onMouseUp={handleSubmit}>Open</Button>;
-    }, [emailStatus, emailSave, isStarting]);
+    })();
 
 
 
-    if (hideFinished && (emailStatus === 'Sent' || emailStatus === 'Scheduled'))
+    if (shouldHideFinishedScheduleEntry(hideFinished, emailStatus))
         return null;
 
     return (

@@ -1,56 +1,62 @@
 import { EditorContext } from "@/domain/context";
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { Values } from "@/domain/values/valueCollection";
+import { applyValueEdit, getMissingRequiredValues } from "@/domain/values/validation";
 import { Button, Flex, Group, Modal, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { VariableInput } from "./variable-form";
-
 
 export function RequireValues({ requiredValues, handleReturn }: { requiredValues: string[], handleReturn?: () => void }) {
     const [editorState, setEditorState] = useContext(EditorContext);
     const [missingValues, setMissingValues] = useState<string[]>([]);
     const [originalMissingValues, setOriginalMissingValues] = useState<string[]>([]);
-
     const [opened, { open, close }] = useDisclosure(false);
 
-    const handleClose = () => {
-        if (!handleReturn)
-            handleBack();
-        else
-            handleReturn();
-        close();
-    }
+    const nextMissingValues = useMemo(() => {
+        return getMissingRequiredValues(editorState.email?.values, requiredValues);
+    }, [editorState.email?.values, requiredValues]);
 
-    const handleBack = () => {
+    const handleBack = useCallback(() => {
         setEditorState((prev) => ({ ...prev, step: prev.step - 1 }));
         close();
-    }
+    }, [close, setEditorState]);
 
-    const handleContinue = () => {
+    const handleClose = useCallback(() => {
+        if (handleReturn) {
+            handleReturn();
+        } else {
+            handleBack();
+        }
+        close();
+    }, [close, handleBack, handleReturn]);
+
+    const handleContinue = useCallback(() => {
         close();
         setOriginalMissingValues([]);
-    }
+    }, [close]);
 
     useEffect(() => {
-        const missingValues = requiredValues.map((value) => {
-            return editorState.email?.values?.resolveValue(value) ? undefined : value;
-        }).filter((value) => value !== undefined)
-
-        if (missingValues.length > 0)
+        if (nextMissingValues.length > 0) {
             open();
+        }
 
-        setMissingValues(missingValues);
-        if (originalMissingValues.length === 0)
-            setOriginalMissingValues(missingValues);
+        setMissingValues(nextMissingValues);
+        if (originalMissingValues.length === 0) {
+            setOriginalMissingValues(nextMissingValues);
+        }
+    }, [nextMissingValues, open, originalMissingValues.length]);
 
-    }, [JSON.stringify(editorState.email?.values), requiredValues]);
-
-    const setValue = (name: string, value: any) => {
-        const newValues = new Values(editorState.email?.values?.initialValues);
-        newValues.setValue(name, { value: value, source: 'user' });
-        setEditorState((prev) => ({ ...prev, email: { ...prev.email, values: newValues } }));
-    }
+    const handleValueEdit = useCallback((name: string, value: unknown) => {
+        setEditorState((prev) => ({
+            ...prev,
+            email: prev.email
+                ? {
+                    ...prev.email,
+                    values: applyValueEdit(prev.email.values, { name, value, source: "user" }),
+                }
+                : prev.email,
+        }));
+    }, [setEditorState]);
 
     return (
         <Modal opened={opened} onClose={handleClose} centered withCloseButton={false}>
@@ -62,7 +68,7 @@ export function RequireValues({ requiredValues, handleReturn }: { requiredValues
                             variableName={value}
                             value={editorState.email?.values?.resolveValue(value, true)}
                             index={0}
-                            setValue={(v) => setValue(value, v)}
+                            setValue={(nextValue) => handleValueEdit(value, nextValue)}
                             className=""
                             size="sm"
                             key={value + 'MissingForm'}

@@ -13,7 +13,7 @@ import { useContext, useEffect, useState } from "react";
 import { RemoteStep, StateContent } from "../step-template";
 
 export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }: { shouldAutoStart: boolean, hasResolvedRemote: boolean }) {
-    const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
+    const [globalSettings] = useContext(GlobalSettingsContext);
     const [editorState, setEditorState] = useContext(EditorContext);
     const [needsNotes, setNeedsNotes] = useState<boolean | undefined>(undefined);
 
@@ -24,7 +24,8 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
         if (!email || !email.values) return false;
         const values = email.values;
         const templateNeedsNotes = email.templateHTML?.includes('{Collab Notes Link}');
-        const hadPDFLink = values.resolveValue('Collab PDF Link', true) !== undefined && values.resolveValue('Collab PDF Link', true).length > 0 && values.getValueObj('Collab PDF Link')?.currentSource === 'schedule';
+        const collabPdfLink = values.resolveValue('Collab PDF Link', true);
+        const hadPDFLink = Boolean(collabPdfLink && collabPdfLink.length > 0 && values.getValueObj('Collab PDF Link')?.currentSource === 'schedule');
 
         setNeedsNotes(templateNeedsNotes && !hadPDFLink);
     }
@@ -62,7 +63,7 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
             title: 'Couldn\'t Create Notes',
             subtitle: 'Input a document manually.',
             rightContent:
-                <Anchor href={(editorState.email?.values?.resolveValue('Template Collab Notes Doc', true))} target="_blank">
+                <Anchor href={(editorState.email?.values?.resolveValue('Template Collab Notes Doc', true) ?? '')} target="_blank">
                     <Button variant="light" color="gray.9" h={40} rightSection={<IconExternalLink />} >
                         Open Source
                     </Button>
@@ -70,7 +71,7 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
             expandedContent:
                 <Flex gap={20} direction="column" align="start" justify="space-between" w='100%' p={12}>
                     <Text size="xs">Either input a source document to duplicate and retry, <br />or input a completed notes document below and continue.</Text>
-                    <TextInput description='Link to Template Doc' value={editorState.email?.values?.resolveValue('Template Collab Notes Doc', true)} w='100%' rightSection={<IconLink />}
+                    <TextInput description='Link to Template Doc' value={editorState.email?.values?.resolveValue('Template Collab Notes Doc', true) ?? ''} w='100%' rightSection={<IconLink />}
                         onChange={(e) => {
                             const newValues = new Values(editorState.email?.values?.initialValues);
                             newValues.setValue('Template Collab Notes Doc', { value: e.target.value, source: 'user' });
@@ -82,7 +83,7 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
                                 }
                             }));
                         }} />
-                    <TextInput description='Link to Final Notes Doc' value={editorState.email?.values?.resolveValue('Collab Notes Link', true)} w='100%' rightSection={<IconLink />}
+                    <TextInput description='Link to Final Notes Doc' value={editorState.email?.values?.resolveValue('Collab Notes Link', true) ?? ''} w='100%' rightSection={<IconLink />}
                         onChange={(e) => {
                             setEditorState((prev) => ({
                                 ...prev,
@@ -100,10 +101,10 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
             subtitle: 'Created Google Doc and PDF notes.',
             rightContent:
                 <Flex gap={10}>
-                    <ActionIcon variant="light" color="green.4" h={40} w={40} onClick={() => openPopup((editorState.email?.values?.resolveValue('Collab PDF Link', true)))}>
+                    <ActionIcon variant="light" color="green.4" h={40} w={40} onClick={() => openPopup((editorState.email?.values?.resolveValue('Collab PDF Link', true) ?? ''))}>
                         <IconFileTypePdf />
                     </ActionIcon>
-                    <ActionIcon variant="light" color="green.4" h={40} w={40} onClick={() => openPopup((editorState.email?.values?.resolveValue('Collab Notes Link', true)))}>
+                    <ActionIcon variant="light" color="green.4" h={40} w={40} onClick={() => openPopup((editorState.email?.values?.resolveValue('Collab Notes Link', true) ?? ''))}>
                         <IconFileText />
                     </ActionIcon>
                     {/* <Button variant="light" color="green.4" h={40} rightSection={<IconExternalLink />} onClick={() => openPopup((editorState.email?.values?.resolveValue('Collab Notes Link', true)))} >
@@ -115,10 +116,8 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
     };
 
     const isDone = () => {
-        return editorState.email?.values?.resolveValue('Collab Notes Link', true) !== undefined
-            && editorState.email?.values?.resolveValue('Collab Notes Link', true).length > 0
-            && editorState.email?.values?.resolveValue('Collab PDF Link', true) !== undefined
-            && editorState.email?.values?.resolveValue('Collab PDF Link', true).length > 0
+        return (editorState.email?.values?.resolveValue('Collab Notes Link', true) ?? '').length > 0
+            && (editorState.email?.values?.resolveValue('Collab PDF Link', true) ?? '').length > 0
             && editorState.email?.areNotesSaved === true;
     }
 
@@ -141,20 +140,16 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
             const sourceDoc = values.resolveValue("Source Collab Notes Doc", true) ?? '';
 
             if (!sourceDoc || !isValidHttpUrl(sourceDoc)) {
-                console.log("Invalid source doc", sourceDoc);
                 return setMessage('Invalid source document link.');
             }
 
             const contentRes = await getGoogleDocContentByUrl(sourceDoc, globalSettings.googleAccessToken ?? '');
 
             if (!contentRes.success || !contentRes.content || !contentRes.title) {
-                console.log("Error getting doc content", contentRes.error);
                 return setMessage(contentRes.error);
             }
 
             const requests = createVariableEdits(contentRes, values);
-
-            console.log("Resolved edits: ", requests);
 
             const newTitle = new Variables(contentRes.title).resolveWith(values);
 
@@ -162,11 +157,9 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
 
             const { success, newFileId, error } = createRes;
             if (!success || !newFileId) {
-                console.log("Error creating sibling doc", error);
                 return setMessage(error ?? 'Error creating collaborative notes document.');
             }
             url = createGoogleDocLink(newFileId);
-            console.log("Created new collaborative notes doc with ID: ", newFileId);
             values.setValue('Collab Notes Link', { value: url, source: 'remote' });
 
 
@@ -181,27 +174,25 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
 
         const notesName = values.resolveValue('Collab Notes ID', true) ?? '';
         let pdfUrl = values.resolveValue('Collab PDF Link', true) ?? '';
-        let ids = [values.resolveValue('id', true)];
-        let originalIds = [values.resolveValue('Original ID', true)];
+        let ids = [values.resolveValue('id', true)].filter((value): value is string => value !== undefined);
+        let originalIds = [values.resolveValue('Original ID', true)].filter((value): value is string => value !== undefined);
 
         if (values.getCurrentValue('Is Combined Workshop Session') === 'Is Combined Workshop Session') {
-            ids = [values.getCurrentValue('Lecture ID'), values.getCurrentValue('Coaching ID')];
-            originalIds = [values.getCurrentValue('Original Lecture ID'), values.getCurrentValue('Original Coaching ID')];
+            ids = [values.getCurrentValue('Lecture ID'), values.getCurrentValue('Coaching ID')].filter((value): value is string => value !== undefined);
+            originalIds = [values.getCurrentValue('Original Lecture ID'), values.getCurrentValue('Original Coaching ID')].filter((value): value is string => value !== undefined);
         }
         if (values.getCurrentValue('Is Combined Options Session') === 'Is Combined Options Session') {
-            ids = [values.getCurrentValue('First ID'), values.getCurrentValue('Second ID')];
-            originalIds = [values.getCurrentValue('Original First ID'), values.getCurrentValue('Original Second ID')];
+            ids = [values.getCurrentValue('First ID'), values.getCurrentValue('Second ID')].filter((value): value is string => value !== undefined);
+            originalIds = [values.getCurrentValue('Original First ID'), values.getCurrentValue('Original Second ID')].filter((value): value is string => value !== undefined);
         }
 
-        const pdfRes = await saveNotesDoc(notesName, url, ids, values.resolveValue('Calendar Table ID', true), originalIds, pdfUrl);
-        console.log("Saved notes doc as PDF", pdfRes);
+        const pdfRes = await saveNotesDoc(notesName, url, ids, values.resolveValue('Calendar Table ID', true) ?? '', originalIds, pdfUrl);
 
         if (!pdfRes.success) {
-            console.log("Error saving notes doc", pdfRes.error);
             return setMessage(pdfRes.error ?? 'Error saving collaborative notes document.');
         }
 
-        pdfUrl = pdfRes.pdfUrl;
+        pdfUrl = pdfRes.pdfUrl ?? '';
 
 
         values.setValue('Collab PDF Link', { value: pdfUrl, source: 'remote' });
@@ -221,27 +212,24 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
         const values = editorState.email?.values;
         if (!values) return true;
         const collabNotesLink = editorState.email?.values?.resolveValue('Collab Notes Link', true);
-        const collabNotesPDFLink = editorState.email?.values?.resolveValue('Collab PDF Link', true);
-
         if (!collabNotesLink) return true;
 
-        let ids = [values.resolveValue('id', true)];
-        let originalIds = [values.resolveValue('Original ID', true)];
+        let ids = [values.resolveValue('id', true)].filter((value): value is string => value !== undefined);
+        let originalIds = [values.resolveValue('Original ID', true)].filter((value): value is string => value !== undefined);
 
         if (values.getCurrentValue('Is Combined Workshop Session') === 'Is Combined Workshop Session') {
-            ids = [values.getCurrentValue('Lecture ID'), values.getCurrentValue('Coaching ID')];
-            originalIds = [values.getCurrentValue('Original Lecture ID'), values.getCurrentValue('Original Coaching ID')];
+            ids = [values.getCurrentValue('Lecture ID'), values.getCurrentValue('Coaching ID')].filter((value): value is string => value !== undefined);
+            originalIds = [values.getCurrentValue('Original Lecture ID'), values.getCurrentValue('Original Coaching ID')].filter((value): value is string => value !== undefined);
         }
         if (values.getCurrentValue('Is Combined Options Session') === 'Is Combined Options Session') {
-            ids = [values.getCurrentValue('First ID'), values.getCurrentValue('Second ID')];
-            originalIds = [values.getCurrentValue('Original First ID'), values.getCurrentValue('Original Second ID')];
+            ids = [values.getCurrentValue('First ID'), values.getCurrentValue('Second ID')].filter((value): value is string => value !== undefined);
+            originalIds = [values.getCurrentValue('Original First ID'), values.getCurrentValue('Original Second ID')].filter((value): value is string => value !== undefined);
         }
 
 
-        const undoRes = await undoSaveNotesDoc(ids, values.resolveValue('Calendar Table ID', true), originalIds);
+        const undoRes = await undoSaveNotesDoc(ids, values.resolveValue('Calendar Table ID', true) ?? '', originalIds);
 
         if (!undoRes.success) {
-            console.log("Error undoing save notes doc", undoRes.error);
             return true;
         }
 

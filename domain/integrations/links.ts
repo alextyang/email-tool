@@ -15,11 +15,8 @@ export function createGoogleDocLink(id?: string) {
     return `https://docs.google.com/document/d/${id ?? ''}/edit`;
 }
 
-export function createNotionUri(url?: string) {
-    if (process.env.OPEN_NOTION_IN_WEB === 'true') {
-        return url ?? '';
-    }
-    return url?.replaceAll('https://', 'notion://') ?? '';
+export function createNotionWebUrl(url?: string) {
+    return url ?? "";
 }
 
 export const AIRTABLE_LINK = 'https://airtable.com/appHcZTzlfXAJpL7I/tblnfXd0SIViOkj6z';

@@ -1,8 +1,9 @@
 import moment from "moment-timezone";
+import { Email } from "../../schema";
 import { createNotionCard, findNotionCard, updateNotionCard } from "./notionActions";
 
 
-export async function createNotionCardForEmail(email: any, isPreApproved: boolean) {
+export async function createNotionCardForEmail(email: Email, isPreApproved: boolean): Promise<Email | void> {
     const values = email?.values;
 
     if (!email || !values) return;

@@ -2,67 +2,61 @@
 
 import { TemplateEditor, TemplateView } from "@/app/components/template/html-preview";
 import { VariableForm } from "@/app/components/variables/variable-form";
-import { parseTemplate } from "@/config/template-settings";
-import { REQUIRED_VARIABLES } from "@/config/variable-settings";
 import { EditorContext } from "@/domain/context";
+import {
+    renderApprovedTemplateHtml,
+    templateHasAllRequiredValues,
+} from "@/domain/email/templates/fill";
 import { Values } from "@/domain/values/valueCollection";
 import { Variables } from "@/domain/variables/variableCollection";
 import { Anchor, Box, Button, Flex, Image, ScrollArea, Text } from "@mantine/core";
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-
-const DEBUG = true;
 export function TemplateFill() {
     const [editorState, setEditorState] = useContext(EditorContext);
-
     const [editorMode, setEditorMode] = useState<'variables' | 'code'>('variables');
     const [variables, setVariables] = useState<Variables>(new Variables(''));
-
     const [showHidden, setShowHidden] = useState(false);
     const [showMobile, setShowMobile] = useState(false);
-
     const [highlightMissing, setHighlightMissing] = useState(false);
+    const values = editorState.email?.values;
+    const templateHTML = editorState.email?.templateHTML ?? "";
+    const stripoLink = values?.resolveValue('Stripo Link', true);
 
+    const handleValueInput = useCallback((nextValues: Values) => {
+        setEditorState((prev) => ({
+            ...prev,
+            email: prev.email ? { ...prev.email, values: nextValues } : prev.email,
+        }));
+    }, [setEditorState]);
 
-    const handleValueInput = (values: Values) => {
-        setEditorState({ ...editorState, email: { ...editorState.email, values: values } });
-        if (DEBUG) console.log('Set values: ', values);
-    }
+    const handleBack = useCallback(() => {
+        setEditorState((prev) => ({ ...prev, step: 1, email: { ...prev.email } }));
+    }, [setEditorState]);
 
-    const handleBack = () => {
-        setEditorState({ ...editorState, step: 1, email: { ...editorState.email } });
-        console.log('Returning to state: ', { ...editorState, step: 1 });
-    }
+    const hasRequiredVariables = useMemo(() => {
+        return templateHasAllRequiredValues(values, variables);
+    }, [values, variables]);
 
-    const handleSubmit = async () => {
-        if (!hasRequiredVariables() && !highlightMissing)
+    const approvedHtml = useMemo(() => {
+        return renderApprovedTemplateHtml(templateHTML, values);
+    }, [templateHTML, values]);
+
+    const handleSubmit = useCallback(() => {
+        if (!hasRequiredVariables && !highlightMissing) {
             return setHighlightMissing(true);
-
-        console.log('Approved template. Editor state: ', { ...editorState, step: 3, email: { ...editorState.email, HTML: new Variables(parseTemplate(editorState.email?.templateHTML ?? '', editorState.email?.values ?? new Values()) ?? '').resolveWith(editorState.email?.values ?? new Values()) } });
-
-        setEditorState((prev) => ({ ...prev, step: 3, email: { ...prev.email, HTML: new Variables(parseTemplate(editorState.email?.templateHTML ?? '', editorState.email?.values ?? new Values()) ?? '').resolveWith(editorState.email?.values ?? new Values()) } }));
-    }
-
-    const hasRequiredVariables = () => {
-        const requiredKeys = variables.variables.filter(v => v.writtenAs.includes('*')).map(v => v.key).concat(REQUIRED_VARIABLES);
-        const missingVariable = requiredKeys.find(v => editorState.email?.values?.getCurrentValue(v) === undefined || editorState.email?.values?.getCurrentValue(v) === '');
-
-        console.log('Checking required variables: ', requiredKeys, ' from keys:', variables.variables.map(v => v.key), ' Missing: ', missingVariable);
-
-        if (missingVariable) {
-            return false;
         }
-        return true;
-    }
+        setEditorState((prev) => ({ ...prev, step: 3, email: { ...prev.email, HTML: approvedHtml } }));
+    }, [approvedHtml, hasRequiredVariables, highlightMissing, setEditorState]);
 
-    const switchEditorMode = () => {
+    const switchEditorMode = useCallback(() => {
         setEditorMode((prev) => prev === 'variables' ? 'code' : 'variables');
-    }
+    }, []);
 
     useEffect(() => {
-        if (highlightMissing && hasRequiredVariables())
+        if (highlightMissing && hasRequiredVariables)
             setHighlightMissing(false);
-    }, [JSON.stringify(editorState.email?.values)]);
+    }, [hasRequiredVariables, highlightMissing]);
 
     return (
         <Flex justify="center" className={" h-[calc(100vh)] p-20 " + (editorMode === 'code' ? "flex-col 2xl:flex-row" : 'flex-row')} gap={20}>
@@ -71,9 +65,9 @@ export function TemplateFill() {
                     editorMode === 'code' ?
                         <Flex direction='row' className="w-full" align="center" justify="end" gap={20}>
                             {
-                                editorState.email?.values?.resolveValue('Stripo Link', true) ?
-                                    <Anchor href={editorState.email?.values?.resolveValue('Stripo Link', true)} target="_blank" rel="noopener noreferrer">
-                                        <Button variant="light" color="green" className=" min-h-10 max-w-48 ml-auto" leftSection={<Flex justify='center' align='center' w={20} pl={4}><Image src='./interface/stripo.png' w={36} h={36}></Image></Flex>}>Edit in Stripo</Button>
+                                stripoLink ?
+                                    <Anchor href={stripoLink} target="_blank" rel="noopener noreferrer">
+                                        <Button variant="light" color="green" className=" min-h-10 max-w-48 ml-auto" leftSection={<Flex justify='center' align='center' w={20} pl={4}><Image src='./interface/stripo.png' alt="Stripo" w={36} h={36}></Image></Flex>}>Edit in Stripo</Button>
                                     </Anchor>
                                     : null
                             }
@@ -94,7 +88,7 @@ export function TemplateFill() {
                             <Text c='gray.5' fz='10' onClick={() => setShowHidden((prev) => !prev)} className=" !cursor-pointer !z-20 ">{showHidden ? 'Hide Internal Values' : 'Show Hidden Values'}</Text>
                         </Box>
                         <ScrollArea className=" overflow-y-scroll pb-4 pt-2  ">
-                            <VariableForm variables={variables} values={editorState.email?.values} setValue={handleValueInput} showHidden={showHidden} highlightMissing={highlightMissing} />
+                            <VariableForm variables={variables} values={values} setValue={handleValueInput} showHidden={showHidden} highlightMissing={highlightMissing} />
                         </ScrollArea>
                         <Flex className="w-full" align="center" justify="start" gap={10}>
                             <Button variant="light" color="yellow" onClick={() => setShowMobile(prev => !prev)}>{showMobile ? 'Hide Mobile' : 'Show Mobile'}</Button>

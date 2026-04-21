@@ -1,5 +1,7 @@
 "use server";
 
+import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
+
 type SlackWebhookPayload = {
     Notion: string
     Reviewer: string
@@ -14,6 +16,13 @@ type SlackWebhookPayload = {
 }
 
 export async function createEmailInSlack(notion: string | undefined, referenceDoc: string, subject: string, emailId: string, reviewer: string, finalReviewer: string, priorityFlag: string, UUID: string, usingPostmarkScheduler: string, screenshotUrl: string = '') {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = emailId || UUID || "unknown";
+        const error = getRemoteReadOnlyMessage(`create Slack review ticket ${identifier}`);
+        warnRemoteMutationBlocked(`create Slack review ticket ${identifier}`);
+        return { success: false, error };
+    }
+
     const slackData: SlackWebhookPayload = {
         Notion: notion ?? 'https://www.notion.so/centercentre/Email-Calendar-View-087ddad9c1d840fc92dd19179c01f89d?pvs=4',
         Reviewer: reviewer,
@@ -57,6 +66,13 @@ export async function createEmailInSlack(notion: string | undefined, referenceDo
 }
 
 export async function postPostmarkScheduledEmailInSlack(UUID: string) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = UUID || "unknown";
+        const error = getRemoteReadOnlyMessage(`post Slack schedule notification ${identifier}`);
+        warnRemoteMutationBlocked(`post Slack schedule notification ${identifier}`);
+        return { success: false, error };
+    }
+
     const webhookUrl = process.env.SLACK_POST_WEBHOOK_URL;
 
     if (!webhookUrl) {
@@ -81,6 +97,12 @@ export async function postPostmarkScheduledEmailInSlack(UUID: string) {
 }
 
 export async function deleteEmailInSlack(uuid: string) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = uuid || "unknown";
+        const error = getRemoteReadOnlyMessage(`delete Slack review ticket ${identifier}`);
+        warnRemoteMutationBlocked(`delete Slack review ticket ${identifier}`);
+        return { success: false, error };
+    }
 
     if (!uuid) {
         console.error('UUID is required to delete the email in Slack');
@@ -113,6 +135,13 @@ export async function deleteEmailInSlack(uuid: string) {
 }
 
 export async function markEmailSentInSlack(uuid: string) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = uuid || "unknown";
+        const error = getRemoteReadOnlyMessage(`mark email sent in Slack ${identifier}`);
+        warnRemoteMutationBlocked(`mark email sent in Slack ${identifier}`);
+        return { success: false, error };
+    }
+
     if (!uuid) {
         console.error('UUID is required to mark the email as sent in Slack');
         return { success: false, error: 'UUID is required' };
@@ -143,6 +172,13 @@ export async function markEmailSentInSlack(uuid: string) {
 }
 
 export async function markEmailUnsentInSlack(uuid: string) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = uuid || "unknown";
+        const error = getRemoteReadOnlyMessage(`mark email unsent in Slack ${identifier}`);
+        warnRemoteMutationBlocked(`mark email unsent in Slack ${identifier}`);
+        return { success: false, error };
+    }
+
     if (!uuid) {
         console.error('UUID is required to mark the email as unsent in Slack');
         return { success: false, error: 'UUID is required' };

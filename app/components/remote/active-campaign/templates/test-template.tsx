@@ -9,7 +9,7 @@ import { RemoteStep, StateContent } from "../../step-template";
 
 export function TestTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }) {
     const [editorState, setEditorState] = useContext(EditorContext);
-    const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
+    const [globalSettings] = useContext(GlobalSettingsContext);
 
     const [testEmail, setTestEmail] = useState<string | undefined>(editorState.email?.values?.resolveValue("Test Email", true));
 

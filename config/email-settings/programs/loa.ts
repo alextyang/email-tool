@@ -1,11 +1,10 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 import { CONTENT, MESSAGE, VESSEL } from "../shared-emails";
 
 const hide = true;
 
 
-export const LOA: Settings<ValuePart<any>> = {
+export const LOA: EmailSettings = {
     'Program:LoA': {
         settings: {
             // PROGRAM

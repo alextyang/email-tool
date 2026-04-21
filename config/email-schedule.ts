@@ -1,4 +1,4 @@
-import { Settings } from "../domain/schema";
+import { Settings } from "./types";
 
 export const SESSION_BASE = "applHtcejl4tEXatp";
 export const SESSION_TABLE = "tbl73qUZ2BTDEeBV9";

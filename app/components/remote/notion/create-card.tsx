@@ -1,9 +1,8 @@
 import { NOTION_CALENDAR } from "@/config/integration-settings";
-import { EditorContext, GlobalSettingsContext } from "@/domain/context";
+import { EditorContext } from "@/domain/context";
 import { SavedEmailsContext, isPreApprovedTemplate } from "@/domain/email/save/saveData";
-import { createNotionUri } from "@/domain/integrations/links";
+import { createNotionWebUrl } from "@/domain/integrations/links";
 import { createNotionCard, deleteNotionCard, findNotionCard, updateNotionCard } from "@/domain/integrations/notion/notionActions";
-import { openPopup } from "@/domain/interface/popup";
 import { Anchor, Button, Flex, Loader, Text, TextInput, ThemeIcon } from "@mantine/core";
 import { IconExternalLink, IconLink, IconListDetails, IconPlaylistX } from "@tabler/icons-react";
 import moment from "moment";
@@ -11,9 +10,8 @@ import { useContext, useState } from "react";
 import { RemoteStep, StateContent } from "../step-template";
 
 export function GetNotionPage({ shouldAutoStart }: { shouldAutoStart: boolean }) {
-    const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
     const [editorState, setEditorState] = useContext(EditorContext);
-    const [emailStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
+    const [emailStates] = useContext(SavedEmailsContext);
 
     const [didCreate, setDidCreate] = useState(false);
     const [updatingCard, setUpdatingCard] = useState(false);
@@ -79,10 +77,7 @@ export function GetNotionPage({ shouldAutoStart }: { shouldAutoStart: boolean })
             subtitle: 'Notion card ' + (didCreate ? 'created' : 'found') + ' and linked.',
             rightContent:
                 <Flex gap={10}>
-                    {/* <ActionIcon variant="light" color="gray.5" h={40} w={40} onClick={() => copy((editorState.email?.notionURL ?? ''))}>
-                        <IconCopy />
-                    </ActionIcon> */}
-                    <Anchor onClick={process.env.OPEN_NOTION_IN_WEB === 'true' ? () => openPopup(createNotionUri(editorState.email?.notionURL ?? '')) : undefined} href={process.env.OPEN_NOTION_IN_WEB === 'true' ? '' : createNotionUri(editorState.email?.notionURL ?? '')} target="_blank" ml={5}>
+                    <Anchor href={createNotionWebUrl(editorState.email?.notionURL)} target="_blank" ml={5}>
                         <Button variant="light" color="green.5" h={40} pl={18} rightSection={<IconExternalLink strokeWidth={1.5} />} >
                             Open Card
                         </Button>
@@ -119,7 +114,6 @@ export function GetNotionPage({ shouldAutoStart }: { shouldAutoStart: boolean })
 
         let res = await findNotionCard(sendDate, emailName, shareReviewBy);
         if (!res || !res.success) {
-            console.log("Error querying Notion", res);
             if (res.error)
                 setMessage(res?.error ?? 'Error searching Notion: ' + res?.error);
             else
@@ -142,10 +136,8 @@ export function GetNotionPage({ shouldAutoStart }: { shouldAutoStart: boolean })
         const notionId = res.id;
         const updateRes = await updateNotionCard(notionId ?? '', referenceDocURL, false, isPreApproved);
         if (!updateRes.success) {
-            console.log("Error updating Notion card", updateRes.error);
             return setMessage('Error updating Notion card: ' + updateRes.error);
         }
-        console.log("Updated Notion card", updateRes);
 
         setUpdatingCard(false);
 
@@ -158,12 +150,7 @@ export function GetNotionPage({ shouldAutoStart }: { shouldAutoStart: boolean })
             }
         }));
 
-        const a = document.createElement('a');
-        a.href = createNotionUri(res.url);
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        window.open(createNotionWebUrl(res.url), "_blank", "noopener,noreferrer");
 
         return true;
     }
@@ -172,10 +159,8 @@ export function GetNotionPage({ shouldAutoStart }: { shouldAutoStart: boolean })
         const notionId = editorState.email?.notionId;
         if (!notionId) return true;
 
-        console.log("Deleting notion card", notionId);
         const res = await deleteNotionCard(notionId);
         if (!res.success) {
-            console.log("Error deleting notion card", res.error);
             return true;
         }
 

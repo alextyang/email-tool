@@ -2,63 +2,105 @@
 
 import { compressText, decompressText } from "../values/compression";
 
-const DEBUG = false;
-export function saveStringToLocalStorage(key: string, value: string) {
-    if (typeof window === 'undefined' || !localStorage) return;
-    if (DEBUG) console.log('[LOCAL] Saving to local storage', key, value);
-    localStorage.setItem(key, compressText(value));
-}
+type StorageKind = "local" | "session";
+type BrowserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
-export function loadStringFromLocalStorage(key: string) {
-    if (typeof window === 'undefined' || !localStorage) return '';
-    const value = localStorage.getItem(key);
-    if (DEBUG) console.log('[LOCAL] Loading from local storage', key, decompressText(value ?? ''));
-    if (!value) return '';
+function getStorage(kind: StorageKind): BrowserStorage | undefined {
+    if (typeof window === "undefined") return undefined;
+
     try {
-        return decompressText(value);
-    } catch (e) {
-        console.error('Error loading string from local storage', e);
-        return '';
+        return kind === "local" ? window.localStorage : window.sessionStorage;
+    } catch {
+        return undefined;
     }
 }
 
+function writeCompressedString(kind: StorageKind, key: string, value: string) {
+    getStorage(kind)?.setItem(key, compressText(value));
+}
+
+function readCompressedString(kind: StorageKind, key: string): string {
+    const value = getStorage(kind)?.getItem(key);
+    if (!value) return "";
+
+    try {
+        return decompressText(value);
+    } catch {
+        return "";
+    }
+}
+
+function hasStoredString(kind: StorageKind, key: string): boolean {
+    return getStorage(kind)?.getItem(key) !== null;
+}
+
+function readJsonValue<T>(kind: StorageKind, key: string, fallback: T): T {
+    const value = readCompressedString(kind, key);
+    if (!value) return fallback;
+
+    try {
+        return JSON.parse(value) as T;
+    } catch {
+        return fallback;
+    }
+}
+
+function writeJsonValue<T>(kind: StorageKind, key: string, value: T) {
+    writeCompressedString(kind, key, JSON.stringify(value));
+}
+
+export function saveStringToLocalStorage(key: string, value: string) {
+    writeCompressedString("local", key, value);
+}
+
+export function loadStringFromLocalStorage(key: string) {
+    return readCompressedString("local", key);
+}
+
 export function hasStringInLocalStorage(key: string) {
-    if (typeof window === 'undefined' || !localStorage) return false;
-    const value = localStorage.getItem(key);
-    if (DEBUG) console.log('[SESSION] Checking local storage', key, value);
-    return value !== null;
+    return hasStoredString("local", key);
+}
+
+export function saveJsonToLocalStorage<T>(key: string, value: T) {
+    writeJsonValue("local", key, value);
+}
+
+export function loadJsonFromLocalStorage<T>(key: string, fallback: T): T {
+    return readJsonValue("local", key, fallback);
 }
 
 
 export function saveStringToSessionStorage(key: string, value: string) {
-    if (typeof window === 'undefined' || !sessionStorage) return;
-    if (DEBUG) console.log('[SESSION] Saving to local storage', key, value);
-    sessionStorage.setItem(key, compressText(value));
+    writeCompressedString("session", key, value);
 }
 
 export function loadStringFromSessionStorage(key: string) {
-    if (typeof window === 'undefined' || !sessionStorage) return '';
-    const value = sessionStorage.getItem(key);
-    if (DEBUG) console.log('[SESSION] Loading from local storage', key, decompressText(value ?? ''));
-    if (!value) return '';
-    try {
-        return decompressText(value);
-    } catch (e) {
-        console.error('Error loading string from local storage', e);
-        return '';
-    }
+    return readCompressedString("session", key);
 }
 
 export function hasStringInSessionStorage(key: string) {
-    if (typeof window === 'undefined' || !sessionStorage) return false;
-    const value = sessionStorage.getItem(key);
-    if (DEBUG) console.log('[SESSION] Checking local storage', key, value);
-    return value !== null;
+    return hasStoredString("session", key);
+}
+
+export function saveJsonToSessionStorage<T>(key: string, value: T) {
+    writeJsonValue("session", key, value);
+}
+
+export function loadJsonFromSessionStorage<T>(key: string, fallback: T): T {
+    return readJsonValue("session", key, fallback);
 }
 
 export function listKeysInLocalStorage() {
-    if (typeof window === 'undefined' || !localStorage) return [];
-    const keys = Object.keys(localStorage);
-    if (DEBUG) console.log('[LOCAL] Listing keys in local storage', keys);
+    const storage = getStorage("local");
+    if (!storage) return [];
+
+    const keys: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (key) {
+            keys.push(key);
+        }
+    }
+
     return keys;
 }

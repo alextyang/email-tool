@@ -1,16 +1,18 @@
 import { copyToClipboard } from "@/domain/browser/clipboard";
 import { EditorContext } from "@/domain/context";
-import { createNotionUri } from "@/domain/integrations/links";
-import { openPopup } from "@/domain/interface/popup";
+import { createNotionWebUrl } from "@/domain/integrations/links";
 import { Anchor, Button, Flex, Loader, ThemeIcon } from "@mantine/core";
 import { IconCopy, IconExternalLink, IconListCheck, IconPlaylistX, IconRosetteDiscountCheck } from "@tabler/icons-react";
-import { useContext } from "react";
-import { RemoteStep, StateContent } from "../step-template";
+import { useCallback, useContext, useEffect } from "react";
+import { RemoteStep, StateContent, StepAction } from "../step-template";
 
 export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) {
     const [editorState, setEditorState] = useContext(EditorContext);
-
-
+    const notionUrl = createNotionWebUrl(editorState.email?.notionURL);
+    const subject = editorState.email?.values?.resolveValue('Subject', true) ?? '';
+    const isExcludedFromChecklist = editorState.email?.values?.getCurrentValue('Is Excluded From QA Checklist') === 'Is Excluded From QA Checklist';
+    const isVariation = editorState.email?.values?.getCurrentValue('Is Variation') === 'Is Variation';
+    const shouldSkipChecklist = isExcludedFromChecklist || isVariation;
 
     const stateContent: StateContent = {
         waiting: {
@@ -26,7 +28,7 @@ export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) 
             rightContent: <Button variant="outline" color="blue.5" h={40} leftSection={<IconRosetteDiscountCheck />} >Mark Reviewed</Button>,
             expandedContent:
                 <Flex gap={20} direction="column" align="start" justify="space-between" w='100%' className="">
-                    <Anchor onClick={process.env.OPEN_NOTION_IN_WEB === 'true' ? () => openPopup(createNotionUri(editorState.email?.notionURL ?? '')) : undefined} href={process.env.OPEN_NOTION_IN_WEB === 'true' ? '' : createNotionUri(editorState.email?.notionURL ?? '')} target="_blank">
+                    <Anchor href={notionUrl} target="_blank">
                         <Button variant="light" color="green.5" h={40} rightSection={<IconExternalLink />} mt={5}>
                             Open Checklist
                         </Button>
@@ -41,10 +43,10 @@ export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) 
             expandedContent:
                 <Flex gap={20} direction="row" align="start" justify="end" w='100%' className="">
 
-                    <Button variant="light" color="blue.6" h={40} rightSection={<IconCopy />} mt={10} onClick={() => copyToClipboard(editorState.email?.values?.resolveValue('Subject', true) ?? '')}>
+                    <Button variant="light" color="blue.6" h={40} rightSection={<IconCopy />} mt={10} onClick={() => copyToClipboard(subject)}>
                         Copy Subject
                     </Button>
-                    <Anchor onClick={process.env.OPEN_NOTION_IN_WEB === 'true' ? () => openPopup(createNotionUri(editorState.email?.notionURL ?? '')) : undefined} href={process.env.OPEN_NOTION_IN_WEB === 'true' ? '' : createNotionUri(editorState.email?.notionURL ?? '')} target="_blank">
+                    <Anchor href={notionUrl} target="_blank">
                         <Button variant="filled" color="blue.5" h={40} rightSection={<IconExternalLink />} mt={10}>
                             Open Checklist
                         </Button>
@@ -71,7 +73,7 @@ export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) 
         }
     };
 
-    const isReady = () => {
+    const isReady = useCallback(() => {
         return editorState.email?.templateId !== undefined
             && editorState.email?.templateId.length > 0
             && editorState.email?.sentTest !== undefined
@@ -79,13 +81,13 @@ export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) 
                 editorState.email?.sentTest === editorState.email?.templateId
                 || editorState.email?.sentTest === editorState.email?.campaignId
             );
-    }
+    }, [editorState.email?.campaignId, editorState.email?.sentTest, editorState.email?.templateId]);
 
-    const isDone = () => {
+    const isDone = useCallback(() => {
         return editorState.email?.isDevReviewed !== undefined && editorState.email?.isDevReviewed === true;
-    }
+    }, [editorState.email?.isDevReviewed]);
 
-    const tryUndo = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryUndo: StepAction = useCallback(async () => {
         setEditorState((prev) => ({
             ...prev,
             email: {
@@ -95,11 +97,9 @@ export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) 
         }));
 
         return true;
-    }
+    }, [setEditorState]);
 
-    const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
-        console.log('[MARK REVIEWED] Attempting to mark email reviewed', editorState.email?.name);
-
+    const tryAction: StepAction = useCallback(async () => {
         setEditorState((prev) => ({
             ...prev,
             email: {
@@ -109,12 +109,16 @@ export function MarkReviewed({ shouldAutoStart }: { shouldAutoStart: boolean }) 
         }));
 
         return true;
-    }
+    }, [setEditorState]);
 
-    if (editorState.email?.values?.getCurrentValue('Is Excluded From QA Checklist') === 'Is Excluded From QA Checklist' || editorState.email?.values?.getCurrentValue('Is Variation') === 'Is Variation') {
-        if (isReady() && !isDone())
-            tryAction(() => { });
-        return null; // Skip if this is a variation email or excluded from QA checklist
+    useEffect(() => {
+        if (shouldSkipChecklist && isReady() && !isDone()) {
+            void tryAction(() => undefined);
+        }
+    }, [isDone, isReady, shouldSkipChecklist, tryAction]);
+
+    if (shouldSkipChecklist) {
+        return null;
     }
 
     return (

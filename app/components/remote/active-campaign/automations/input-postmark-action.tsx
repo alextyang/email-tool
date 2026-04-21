@@ -40,12 +40,9 @@ export function CreatePostmarkAction({ shouldAutoStart }: { shouldAutoStart: boo
                                 <CopyOverlay name="Email Tag" />
                             </Box>
                         </Flex>
-                        {/* <Anchor href={createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true))} target="_blank"> */}
                         <Button variant="outline" color="blue.5" h={40} mt={10} mr={-5} rightSection={<IconExternalLink />} onClick={() => openPopup(createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true)))} >Open Automation</Button>
-                        {/* </Anchor> */}
                     </Flex>
                     <Box px={10}>
-                        {/* <Text size="xs" c="dimmed">Use Cmd + Shift + Option + Click to open the Automation in new window.</Text> */}
                         <Text size="xs">Make sure to create an exit preventer at the end of the automation.</Text>
                         {
                             editorState.email?.values?.resolveValue('Program', true) === 'Stand Out' ?
@@ -79,12 +76,9 @@ export function CreatePostmarkAction({ shouldAutoStart }: { shouldAutoStart: boo
                                 <CopyOverlay name="Email Tag" />
                             </Box>
                         </Flex>
-                        {/* <Anchor href={createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true))} target="_blank"> */}
                         <Button variant="outline" color="blue.5" h={40} mt={10} mr={-5} rightSection={<IconExternalLink />} onClick={() => openPopup(createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true)))} >Open Automation</Button>
-                        {/* </Anchor> */}
                     </Flex>
                     <Box px={10}>
-                        {/* <Text size="xs" c="dimmed">Make sure to allow pop-ups, or use Cmd + Shift + Option + Click to open the Automation in new window.</Text> */}
                         <Text size="xs">Make sure to create an exit preventer at the end of the automation.</Text>
                         <Text size="xs" c="dimmed">Allow pop-ups to open links in new window.</Text>
                         <Text size="xs" c="dimmed" >Remember to screenshot the final action for review.</Text>
@@ -123,7 +117,7 @@ export function CreatePostmarkAction({ shouldAutoStart }: { shouldAutoStart: boo
             editorState.email?.hasPostmarkAction !== undefined && editorState.email?.hasPostmarkAction === editorState.email?.templateId;
     }
 
-    const tryUndo = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryUndo = async (): Promise<boolean | void> => {
         setEditorState((prev) => ({
             ...prev,
             email: {
@@ -135,7 +129,7 @@ export function CreatePostmarkAction({ shouldAutoStart }: { shouldAutoStart: boo
         return true;
     }
 
-    const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryAction = async (): Promise<boolean | void> => {
         setEditorState((prev) => ({
             ...prev,
             email: {

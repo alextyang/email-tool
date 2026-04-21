@@ -8,20 +8,28 @@ export type Form = {
         default?: string;
     }
 };
-export function createProgramForm(programValues: { [key: string]: string | Date }, programSchema: Settings<string[] | string> = EMAIL_TYPES) {
+type ProgramValueMap = Record<string, string | Date>;
+type ProgramSchema = Settings<string[] | string>;
+type ProgramOptionMap = Record<string, string[]>;
+type ProgramNode = ProgramSchema | Record<string, string[]> | Record<string, string>;
+
+export function createProgramForm(programValues: ProgramValueMap, programSchema: ProgramSchema = EMAIL_TYPES) {
     let form: Form = {};
     Object.keys(programSchema).forEach((key) => {
+        const schemaNode = programSchema[key];
 
         if (key === 'options') {
-            Object.keys(programSchema[key]).forEach((optionKey) => {
-                form[optionKey] = { options: programSchema[key][optionKey] as string[] };
+            const options = schemaNode as ProgramOptionMap;
+            Object.keys(options).forEach((optionKey) => {
+                form[optionKey] = { options: options[optionKey] };
             });
         } else if (key === 'defaults') {
-            Object.keys(programSchema[key]).forEach((defaultKey) => {
-                form[defaultKey] = { ...form[defaultKey], default: programSchema[key][defaultKey] as string };
+            const defaults = schemaNode as Record<string, string>;
+            Object.keys(defaults).forEach((defaultKey) => {
+                form[defaultKey] = { ...form[defaultKey], default: defaults[defaultKey] };
             });
         } else if (typeof key === 'string' && Object.keys(programValues).find((valueKey) => normalizeName(programValues[valueKey] as string).includes(normalizeName(key))) !== undefined) {
-            const childForm = createProgramForm(programValues, programSchema[key] as Settings<string[] | string>);
+            const childForm = createProgramForm(programValues, schemaNode as ProgramSchema);
             Object.keys(childForm).forEach((childKey) => {
                 if (form[childKey])
                     childForm[childKey] = { ...(form[childKey]), ...(childForm[childKey]) };
@@ -33,15 +41,17 @@ export function createProgramForm(programValues: { [key: string]: string | Date 
     return form;
 }
 
-export function getAllPossibleEmailTypes(programSchema: any = EMAIL_TYPES): { [label: string]: string[] } {
-    let emailTypes: { [label: string]: string[] } = {};
+export function getAllPossibleEmailTypes(programSchema: ProgramNode = EMAIL_TYPES): { [label: string]: string[] } {
+    const emailTypes: { [label: string]: string[] } = {};
     Object.keys(programSchema).forEach((key) => {
+        const schemaNode = programSchema[key] as ProgramNode;
         if (key === 'options') {
-            Object.keys(programSchema[key]).forEach((optionKey) => {
-                emailTypes[optionKey] = programSchema[key][optionKey];
+            const options = schemaNode as ProgramOptionMap;
+            Object.keys(options).forEach((optionKey) => {
+                emailTypes[optionKey] = options[optionKey];
             });
         } else if (key != 'defaults') {
-            const childEmailTypes = getAllPossibleEmailTypes(programSchema[key]);
+            const childEmailTypes = getAllPossibleEmailTypes(schemaNode);
             Object.keys(childEmailTypes).forEach((childKey) => {
                 if (!emailTypes[childKey]) {
                     emailTypes[childKey] = childEmailTypes[childKey];
@@ -55,15 +65,17 @@ export function getAllPossibleEmailTypes(programSchema: any = EMAIL_TYPES): { [l
 }
 
 
-export function getAllIdentifiers(programSchema: any): string[] {
-    let identifiers: string[] = [];
+export function getAllIdentifiers(programSchema: ProgramNode): string[] {
+    const identifiers: string[] = [];
     Object.keys(programSchema).forEach((key) => {
+        const schemaNode = programSchema[key] as ProgramNode;
         if (key === 'options') {
-            Object.keys(programSchema[key]).forEach((optionKey) => {
-                identifiers.push(...programSchema[key][optionKey]);
+            const options = schemaNode as ProgramOptionMap;
+            Object.keys(options).forEach((optionKey) => {
+                identifiers.push(...options[optionKey]);
             });
         } else if (key != 'defaults') {
-            const childIdentifiers = getAllIdentifiers(programSchema[key]);
+            const childIdentifiers = getAllIdentifiers(schemaNode);
             childIdentifiers.forEach((childIdentifier) => {
                 if (!identifiers.includes(childIdentifier)) {
                     identifiers.push(childIdentifier);
@@ -106,11 +118,11 @@ export function shortenIdentifier(id: string) {
 }
 
 export function matchEmailName(src: string, target: string, excludedToken?: string) {
-    let excluded = excludedToken?.toLowerCase().replace(/\s+/g, '')
-    let excludedShortened = shortenIdentifier(excludedToken ?? '').toLowerCase().replace(/\s+/g, '')
+    const excluded = excludedToken?.toLowerCase().replace(/\s+/g, '')
+    const excludedShortened = shortenIdentifier(excludedToken ?? '').toLowerCase().replace(/\s+/g, '')
 
-    let emailNames = target.split(' ').map(name => name.toLowerCase().replace(/\s+/g, '')).filter(name => excluded ? excluded?.includes(name) === false : true);
-    let shortenedEmailNames = shortenIdentifier(target).split(' ').map(name => name.toLowerCase().replace(/\s+/g, '')).filter(name => excluded ? excludedShortened?.includes(name) === false : true);
+    const emailNames = target.split(' ').map(name => name.toLowerCase().replace(/\s+/g, '')).filter(name => excluded ? excluded?.includes(name) === false : true);
+    const shortenedEmailNames = shortenIdentifier(target).split(' ').map(name => name.toLowerCase().replace(/\s+/g, '')).filter(name => excluded ? excludedShortened?.includes(name) === false : true);
 
     const hasAllEmailNames = emailNames.every(emailName => src.toLowerCase().replace(/\s+/g, '').includes(emailName));
     const hasAllShortenedEmailNames = shortenedEmailNames.every(shortenedEmailName => src.toLowerCase().replace(/\s+/g, '').includes(shortenedEmailName));

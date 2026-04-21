@@ -3,29 +3,123 @@
 import { REMOTE_SAVE_INTERVAL, REVIEW_PASSIVE_REFRESH_INTERVAL } from "@/config/save-settings";
 import { EditorContext } from "@/domain/context";
 import { SavedEmailsContext, deleteState, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveState } from "@/domain/email/save/saveData";
-import { loadAirtableSave } from "@/domain/integrations/airtable/saveActions";
 import { EditorState, Saves } from "@/domain/schema";
 import { Flex, Loader, Text } from "@mantine/core";
-import { useContext, useEffect, useRef, useState } from "react";
-
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 const DEBUG = true;
+const SAVE_STATUS_CLEAR_DELAY = 4000;
+type SaveStatus = "" | "Loading..." | "Loaded" | "..." | "Saving..." | "Saved";
+
+const debugLog = (...args: unknown[]) => {
+    if (DEBUG) {
+        console.log(...args);
+    }
+};
+
 export function SaveContextProvider({ children }: { children: React.ReactNode }) {
     const [editorState, setEditorState] = useContext(EditorContext);
     const lastEditorState = useRef<EditorState | undefined>(undefined);
 
     const [saves, setSaves] = useState<Saves>([]);
+    const savesRef = useRef<Saves>([]);
 
-    const localTimeoutId = useRef<NodeJS.Timeout | null>(null);
-    const remoteTimeoutId = useRef<NodeJS.Timeout | null>(null);
-
-    const refreshSavesInterval = useRef<NodeJS.Timeout | null>(null);
-    const refreshReviewsInterval = useRef<NodeJS.Timeout | null>(null);
+    const remoteTimeoutId = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const refreshReviewsTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const clearSaveStatusTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const [isLoading, setIsLoading] = useState(true);
-    const [saveStatus, setSaveStatus] = useState<'' | 'Loading...' | 'Loaded' | '...' | 'Saving...' | 'Saved'>('');
+    const [saveStatus, setSaveStatus] = useState<SaveStatus>("");
 
-    const [requestSave, setRequestSave] = useState(false);
+    const updateSaveStatus = useCallback((status: SaveStatus) => {
+        setSaveStatus(status);
+    }, []);
+
+    const scheduleSaveStatusClear = useCallback(() => {
+        if (clearSaveStatusTimeout.current) {
+            clearTimeout(clearSaveStatusTimeout.current);
+        }
+
+        clearSaveStatusTimeout.current = setTimeout(() => {
+            setSaveStatus("");
+        }, SAVE_STATUS_CLEAR_DELAY);
+    }, []);
+
+    const warnUnsavedChanges = useCallback((e: BeforeUnloadEvent) => {
+        debugLog("[SAVE] Before unload, saving state:", editorState);
+        e.preventDefault();
+        e.returnValue = "";
+    }, [editorState]);
+
+    const handleSaveEdit = useCallback(async (editedState: EditorState | undefined) => {
+        const id = editedState?.email?.name ?? editedState?.email?.airtableId;
+        if (!id || !editedState) return false;
+
+        debugLog("[SAVE] Saving email:", id, "with state:", editedState);
+        if (editedState.email?.isShortened) {
+            const fullState = await loadState(id);
+            debugLog("[SAVE] Loading email:", id, "to edit with state:", fullState);
+
+            if (!fullState) return false;
+            editedState = {
+                ...fullState,
+                ...editedState,
+                email: {
+                    ...fullState.email,
+                    ...editedState.email,
+                    airtableId: fullState.email?.airtableId,
+                    name: fullState.email?.name,
+                    values: fullState.email?.values,
+                    isShortened: false,
+                }
+            };
+        }
+
+        const newSaves = await saveState(editedState, savesRef.current, false);
+        if (newSaves) {
+            setSaves(newSaves);
+        }
+
+        if (editorState.email?.name === id || editorState.email?.airtableId === id) {
+            debugLog("[SAVE] Edited current email, resetting editor", editorState.email?.name);
+            setEditorState(editedState);
+        }
+
+        return true;
+    }, [editorState, setEditorState]);
+
+    const persistReviewedSaves = useCallback(async (reviewedSaveIds: Array<string | undefined>) => {
+        await Promise.all(
+            reviewedSaveIds.map(async (id) => {
+                if (!id) return;
+
+                const fullSave = await loadState(id);
+                if (!fullSave) return;
+
+                await handleSaveEdit({
+                    ...fullSave,
+                    email: {
+                        ...fullSave.email,
+                        isReviewed: true,
+                    },
+                });
+            }),
+        );
+    }, [handleSaveEdit]);
+
+    const refreshReviewedSaves = useCallback(async (delay: number = REVIEW_PASSIVE_REFRESH_INTERVAL) => {
+        if (refreshReviewsTimeout.current) {
+            clearTimeout(refreshReviewsTimeout.current);
+        }
+
+        refreshReviewsTimeout.current = setTimeout(async () => {
+            debugLog("[SAVE] Refreshing reviews...", savesRef.current);
+            const reviewedSaveIds = await markReviewedEmails(savesRef.current);
+            if (reviewedSaveIds?.length) {
+                await persistReviewedSaves(reviewedSaveIds);
+            }
+        }, delay);
+    }, [persistReviewedSaves]);
 
     // Load last editor state on load
     useEffect(() => {
@@ -41,180 +135,126 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
 
         // Download all saves on load
         const loadSaves = async () => {
-
-            setSaveStatus('Loading...');
-            const saves = await loadAllRemotely();
-            setSaves(saves);
-            setSaveStatus('Loaded');
-            setTimeout(() => {
-                setSaveStatus('');
-            }, 4000);
-        }
+            updateSaveStatus("Loading...");
+            const nextSaves = await loadAllRemotely();
+            setSaves(nextSaves);
+            updateSaveStatus("Loaded");
+            scheduleSaveStatusClear();
+        };
 
         loadSaves();
         recoverState();
-
-
-    }, []);
+    }, [scheduleSaveStatusClear, setEditorState, updateSaveStatus]);
 
     useEffect(() => {
-        const refreshReviews = async (delay: number = REVIEW_PASSIVE_REFRESH_INTERVAL) => {
-            if (refreshReviewsInterval.current)
-                clearInterval(refreshReviewsInterval.current);
-
-            refreshReviewsInterval.current = setTimeout(async () => {
-                console.log('Refreshing reviews...', saves);
-                const newSaves = await markReviewedEmails(saves);
-                newSaves?.forEach(async (id) => {
-                    const save = saves.find((s) => s.email?.name === id);
-                    let fullSave = await loadState(id ?? '');
-                    if (!fullSave) return;
-
-                    fullSave = {
-                        ...fullSave,
-                        email: {
-                            ...fullSave.email,
-                            isReviewed: true,
-                        }
-                    }
-
-                    handleSaveEdit(fullSave);
-                });
-
-            }, delay);
-        }
-
-
-        window.addEventListener('focus', () => refreshReviews);
-        window.addEventListener('load', () => refreshReviews);
-
-        return () => {
-            if (refreshReviewsInterval.current)
-                clearInterval(refreshReviewsInterval.current);
-            window.removeEventListener('focus', () => refreshReviews);
-            window.removeEventListener('load', () => refreshReviews);
-        }
+        savesRef.current = saves;
     }, [saves]);
 
-    const warnUnsavedChanges = (e: BeforeUnloadEvent) => {
-        if (DEBUG) console.log('[SAVE] Before unload, saving state:', editorState);
-        e.preventDefault();
-        e.returnValue = '';
-    }
+    useEffect(() => {
+        const handleReviewRefresh = () => {
+            void refreshReviewedSaves();
+        };
 
+        window.addEventListener('focus', handleReviewRefresh);
+        window.addEventListener('load', handleReviewRefresh);
+
+        return () => {
+            if (refreshReviewsTimeout.current) {
+                clearTimeout(refreshReviewsTimeout.current);
+            }
+
+            window.removeEventListener("focus", handleReviewRefresh);
+            window.removeEventListener("load", handleReviewRefresh);
+        };
+    }, [refreshReviewedSaves]);
 
     // auto-save on edit
     useEffect(() => {
         if (!editorState.email || editorState.step === 0) return;
-        setSaveStatus((p) => p === 'Loading...' ? 'Loading...' : '...');
-        window.addEventListener('beforeunload', warnUnsavedChanges);
+        setSaveStatus((previousStatus) => (previousStatus === "Loading..." ? "Loading..." : "..."));
+        window.addEventListener("beforeunload", warnUnsavedChanges);
 
-        if (remoteTimeoutId.current)
+        if (remoteTimeoutId.current) {
             clearTimeout(remoteTimeoutId.current);
+        }
+
         remoteTimeoutId.current = setTimeout(async () => {
-            setSaveStatus('Saving...');
+            updateSaveStatus("Saving...");
 
-            const newSaves = await saveState(editorState, saves, true);
+            const newSaves = await saveState(editorState, savesRef.current, true);
 
-            if (newSaves)
+            if (newSaves) {
                 setSaves(newSaves);
+            }
 
-            setSaveStatus('Saved');
-            window.removeEventListener('beforeunload', warnUnsavedChanges);
-
-            // setTimeout(() => {
-            //     setSaveStatus('');
-            // }, 4000);
+            updateSaveStatus("Saved");
+            window.removeEventListener("beforeunload", warnUnsavedChanges);
+            scheduleSaveStatusClear();
         }, REMOTE_SAVE_INTERVAL);
 
         if (lastEditorState.current?.email?.name !== editorState.email?.name) {
-            console.log('[SAVE] Saving old email during switch:', lastEditorState);
-            handleSaveEdit(lastEditorState.current);
+            debugLog("[SAVE] Saving old email during switch:", lastEditorState.current);
+            void handleSaveEdit(lastEditorState.current);
         }
+
         lastEditorState.current = editorState;
 
-        // saveStateLocally(editorState);
-        // setSaves(loadLocally());
-
-        setRequestSave(false);
-
         return () => {
-            if (remoteTimeoutId.current)
+            if (remoteTimeoutId.current) {
                 clearTimeout(remoteTimeoutId.current);
-            window.removeEventListener('beforeunload', warnUnsavedChanges);
-        }
-    }, [JSON.stringify(editorState), requestSave]);
-
-    const handleSaveEdit = async (editedState: EditorState | undefined) => {
-        const id = editedState?.email?.name ?? editedState?.email?.airtableId;
-        if (!id || !editedState) return false;
-
-        console.log('[SAVE] Saving email:', id, ' with state:', editedState);
-        if (editedState.email?.isShortened) {
-            const fullState = await loadState(id);
-            console.log('[SAVE] Loading email:', id, ' to edit with state:', fullState);
-
-            if (!fullState) return false;
-            editedState = {
-                ...fullState,
-                ...editedState,
-                email: {
-                    ...fullState.email,
-                    ...editedState.email,
-                    airtableId: fullState.email?.airtableId,
-                    name: fullState.email?.name,
-                    values: fullState.email?.values,
-                    isShortened: false,
-                }
             }
-        }
 
-        const newSaves = await saveState(editedState, saves, false);
-        if (newSaves)
-            setSaves(newSaves);
-
-        if (editorState.email?.name === id || editorState.email?.airtableId === id) {
-            console.log('[SAVE] Edited current email, resetting editor', editorState.email?.name);
-            setEditorState(editedState);
-        }
-        return true;
-    }
+            window.removeEventListener("beforeunload", warnUnsavedChanges);
+        };
+    }, [editorState, handleSaveEdit, scheduleSaveStatusClear, updateSaveStatus, warnUnsavedChanges]);
 
     const handleEmailDelete = async (id?: string) => {
         if (!id) return false;
 
         await new Promise((resolve) => setTimeout(resolve, REMOTE_SAVE_INTERVAL));
 
-        setSaveStatus('Saving...');
+        updateSaveStatus("Saving...");
 
-        console.log('[SAVE] Deleting email:', id, ' from state:', editorState);
+        debugLog("[SAVE] Deleting email:", id, "from state:", editorState);
         if (id === editorState.email?.name) {
-            const matchingEmail = saves.find((email) => email.email?.name === id);
-            id = matchingEmail?.email?.airtableId ?? '';
+            const matchingEmail = savesRef.current.find((email) => email.email?.name === id);
+            id = matchingEmail?.email?.airtableId ?? "";
         }
+
         if (id === editorState.email?.airtableId) {
-            if (DEBUG) console.log('[SAVE] Deleting current email, resetting editor', editorState.email?.name);
+            debugLog("[SAVE] Deleting current email, resetting editor", editorState.email?.name);
             lastEditorState.current = undefined;
             setEditorState({ step: 0 });
         }
 
-        const newSaves = await deleteState(saves, id);
-        if (newSaves)
+        const newSaves = await deleteState(savesRef.current, id);
+        if (newSaves) {
             setSaves(newSaves);
+        }
 
-        setSaveStatus('Saved');
+        updateSaveStatus("Saved");
+        scheduleSaveStatusClear();
 
         return newSaves !== undefined;
-    }
+    };
 
     const handleEmailLoad = async (id: string | undefined) => {
         if (!id) return undefined;
 
-        const state = await loadAirtableSave(id);
-        if (!state || !state.email) return undefined;
+        return await loadState(id);
+    };
 
-        return state;
-    }
+    useEffect(() => {
+        return () => {
+            if (clearSaveStatusTimeout.current) {
+                clearTimeout(clearSaveStatusTimeout.current);
+            }
+
+            if (remoteTimeoutId.current) {
+                clearTimeout(remoteTimeoutId.current);
+            }
+        };
+    }, []);
 
     return (
         <SavedEmailsContext.Provider value={[saves, handleEmailLoad, handleEmailDelete, handleSaveEdit]}>

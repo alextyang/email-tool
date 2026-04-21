@@ -3,10 +3,12 @@ import { EditorContext } from "@/domain/context";
 import { ActionIcon, Badge, Box, Flex, HoverCard, Loader, Stack, Text, ThemeIcon } from "@mantine/core";
 import { IconArrowBackUp, IconExternalLink, IconRefresh } from "@tabler/icons-react";
 import moment from "moment-timezone";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export const HadIssue = createContext<[boolean, React.Dispatch<React.SetStateAction<boolean>>]>([false, () => { }]);
 export type StepState = 'waiting' | 'ready' | 'manual' | 'pending' | 'failed' | 'succeeded';
+export type StepMessageSetter = (message: React.ReactNode) => void;
+export type StepAction = (setMessage: StepMessageSetter) => Promise<boolean | void>;
 export type StateContent = {
     [key in StepState]: {
         icon: React.ReactNode,
@@ -17,7 +19,7 @@ export type StateContent = {
     }
 };
 
-export function RemoteStatus({ name, icon, onClick, status, className }: { name: string, icon: React.ReactNode, onClick: () => void, status: string, className?: string }) {
+export function RemoteStatus({ name, icon, onClick, status }: { name: string, icon: React.ReactNode, onClick: () => void, status: string }) {
     const color = status !== 'loading' ? status === 'success' ? 'green' : 'red' : 'yellow';
     return (
         <Badge color="white" onClick={onClick} className={" !cursor-pointer mr-1 !border-gray-200 border-1 " + (status === 'success' ? 'hover:!bg-green-100' : 'hover:!bg-orange-100')} leftSection={icon} rightSection={
@@ -84,56 +86,22 @@ export function RemoteStep(
             stateContent: StateContent,
             isReady: () => boolean,
             isDone: () => boolean,
-            tryAction: (setMessage: (m: React.ReactNode) => void) => Promise<boolean | void>,
-            tryUndo?: (setMessage: (m: React.ReactNode) => void) => Promise<boolean | void>,
+            tryAction: StepAction,
+            tryUndo?: StepAction,
             allowsRedo?: boolean,
             allowsUndo?: boolean,
             noUndoOnRedo?: boolean
         }) {
-    const [editorState, setEditorState] = useContext(EditorContext);
-    const [hadIssue, setHadIssue] = useContext(HadIssue);
+    const [editorState] = useContext(EditorContext);
+    const [, setHadIssue] = useContext(HadIssue);
 
     const [stepState, setStepState] = useState<StepState>('waiting');
-
-    const [result, setResult] = useState<any>(undefined);
     const [message, setMessage] = useState<React.ReactNode | undefined>(undefined);
-
     const [showSecondaryAction, setShowSecondaryAction] = useState(false);
 
-    const currentStateContent = stateContent[stepState];
+    const currentStateContent = useMemo(() => stateContent[stepState], [stateContent, stepState]);
 
-    // Mark ready when waiting and state changes
-    useEffect(() => {
-        if (stepState === 'succeeded' && !isReady() && tryUndo)
-            handleUndo();
-
-        if (stepState === 'succeeded' && !isDone())
-            setStepState('waiting');
-
-        if (stepState === 'waiting' && isReady() && !isDone())
-            setStepState('ready');
-        else if (stepState === 'waiting' && isReady() && isDone())
-            setStepState('succeeded');
-
-        if (stepState === 'ready' || stepState === 'manual' && !isReady())
-            setStepState('waiting');
-
-    }, [JSON.stringify(editorState)]);
-
-    // Auto start the action if the step is ready and shouldAutoStart is true
-    useEffect(() => {
-        if ((stepState === 'ready' || stepState === 'manual') && !isReady())
-            setStepState('waiting');
-
-
-        if (stepState === 'ready' && shouldAutoStart) {
-            handleStart();
-        } else if (stepState === 'ready' && !shouldAutoStart) {
-            setStepState('manual');
-        }
-    }, [stepState]);
-
-    const handleStart = async () => {
+    const handleStart = useCallback(async () => {
         if (stepState !== 'ready' && stepState !== 'manual')
             return;
 
@@ -149,25 +117,15 @@ export function RemoteStep(
             }
 
             setShowSecondaryAction(false);
-            setResult(result);
         } catch (error) {
             setStepState('failed');
             setHadIssue(true);
             setMessage('Failed take action. Please try again. \n' + error);
         }
-    }
+    }, [setHadIssue, stepState, tryAction]);
 
-    const handleRedo = async () => {
-        if (!noUndoOnRedo || !handleUndo)
-            await handleUndo();
-        else
-            setStepState('ready');
-
-        await handleStart();
-    }
-
-    const handleUndo = async () => {
-        if (stepState !== 'succeeded' && stepState !== 'failed' || !tryUndo)
+    const handleUndo = useCallback(async () => {
+        if ((stepState !== 'succeeded' && stepState !== 'failed') || !tryUndo)
             return;
 
         setHadIssue(true);
@@ -186,7 +144,50 @@ export function RemoteStep(
             setHadIssue(true);
             setMessage('Failed to delete template. Please try again. \n' + error);
         }
-    }
+    }, [setHadIssue, stepState, tryUndo]);
+
+    const handleRedo = useCallback(async () => {
+        if (!noUndoOnRedo || !tryUndo)
+            await handleUndo();
+        else
+            setStepState('ready');
+
+        await handleStart();
+    }, [handleStart, handleUndo, noUndoOnRedo, tryUndo]);
+
+    useEffect(() => {
+        if (stepState === 'succeeded' && !isReady() && tryUndo) {
+            void handleUndo();
+            return;
+        }
+
+        if (stepState === 'succeeded' && !isDone()) {
+            setStepState('waiting');
+            return;
+        }
+
+        if (stepState === 'waiting' && isReady() && !isDone()) {
+            setStepState('ready');
+        } else if (stepState === 'waiting' && isReady() && isDone()) {
+            setStepState('succeeded');
+        } else if ((stepState === 'ready' || stepState === 'manual') && !isReady()) {
+            setStepState('waiting');
+        }
+    }, [editorState, handleUndo, isDone, isReady, stepState, tryUndo]);
+
+    // Auto start the action if the step is ready and shouldAutoStart is true
+    useEffect(() => {
+        if ((stepState === 'ready' || stepState === 'manual') && !isReady()) {
+            setStepState('waiting');
+            return;
+        }
+
+        if (stepState === 'ready' && shouldAutoStart) {
+            void handleStart();
+        } else if (stepState === 'ready' && !shouldAutoStart) {
+            setStepState('manual');
+        }
+    }, [handleStart, isReady, shouldAutoStart, stepState]);
 
     return (
         <RemoteStepIndicator

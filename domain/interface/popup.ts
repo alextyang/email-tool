@@ -1,18 +1,21 @@
-
 export function openPopup(url: string) {
-    if (!url || window === undefined) return;
+    if (!url || typeof window === "undefined") return null;
+
     const screenWidth = window.screen.availWidth;
+    const screenHeight = window.screen.availHeight;
+    const currentX = window.screenX;
+    const currentWidth = window.outerWidth || screenWidth;
+    const currentMidpoint = currentX + currentWidth / 2;
+    const screenMidpoint = screenWidth / 2;
+    const anchorLeft = currentMidpoint < screenMidpoint;
 
-    const x = window.screenX;
-    const y = window.screenY;
+    const popupWidth = Math.max(Math.floor(screenWidth / 2), 480);
+    const popupHeight = screenHeight;
+    const popupLeft = anchorLeft ? screenWidth - popupWidth : 0;
 
-    const isLeft = x + 100 < screenWidth / 2;
-
-    const popupWidth = screenWidth / 2;
-    const popupHeight = window.screen.availHeight;
-    const popupLeft = isLeft ? (screenWidth) / 2 : 0;
-
-    console.log(`Opening popup on ${isLeft ? 'left' : 'right'} at ${popupLeft}px of ${screenWidth}px with ${popupWidth} width, and ${0}px y of ${window.screen.availHeight}px at ${popupHeight}. Current window x: ${x}, y: ${y}`);
-
-    return window.open(url, '_blank', `toolbar=no, location=no, directories=no, status=no, menubar=no,scrollbars=yes,resizable=yes,width=${popupWidth},height=${popupHeight},left=${isLeft ? popupLeft : 0},top=0`);
+    return window.open(
+        url,
+        "_blank",
+        `toolbar=no,location=no,directories=no,status=no,menubar=no,scrollbars=yes,resizable=yes,width=${popupWidth},height=${popupHeight},left=${popupLeft},top=0`,
+    );
 }

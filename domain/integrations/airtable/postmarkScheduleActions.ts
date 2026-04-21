@@ -1,11 +1,26 @@
 "use server";
 
+import { isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 import { AT_SCHEDULE_BASE, AT_SCHEDULE_TABLE } from "@/config/save-settings";
 import puppeteer from "puppeteer";
 import { saveFileAction } from "../ftp/fileActions";
 import { airtableFetch } from "./airtableActions";
 
+type AirtableRecord = {
+    id: string;
+};
+
+type AirtableRecordResponse = {
+    records?: AirtableRecord[];
+};
+
 export async function addEmailToPostmarkSchedule(uuid: string, emailId: string, subject: string, automationId: string, sendDate: Date, templateId: string, tag: string): Promise<string | undefined> {
+    void tag;
+
+    if (isRemoteReadOnlyMode()) {
+        warnRemoteMutationBlocked(`add Postmark schedule email ${emailId || uuid}`);
+        return undefined;
+    }
 
     if (!emailId || !subject || !automationId || !sendDate || !templateId || !uuid) {
         console.error('Missing required values to add email to schedule');
@@ -36,7 +51,7 @@ export async function addEmailToPostmarkSchedule(uuid: string, emailId: string, 
         return undefined;
     }
 
-    const data = await response.json();
+    const data = await response.json() as AirtableRecordResponse;
     return data.records && data.records.length > 0 ? data.records[0].id : undefined;
 }
 
@@ -54,6 +69,10 @@ export async function markPostmarkScheduleEmailReviewing(uuid?: string): Promise
 
 
 export async function setPostmarkScheduleEmailStatus(status: string, uuid?: string): Promise<boolean> {
+    if (isRemoteReadOnlyMode()) {
+        warnRemoteMutationBlocked(`set Postmark schedule status ${status} for ${uuid ?? "unknown"}`);
+        return false;
+    }
 
     if (!uuid) {
         console.error('Missing UUID to set email status in schedule');
@@ -67,7 +86,7 @@ export async function setPostmarkScheduleEmailStatus(status: string, uuid?: stri
         return false;
     }
 
-    const data = await response.json();
+    const data = await response.json() as AirtableRecordResponse;
     if (!data.records || data.records.length === 0) {
         console.error('No email found in schedule with UUID:', uuid);
         return false;
@@ -94,11 +113,11 @@ export async function setPostmarkScheduleEmailStatus(status: string, uuid?: stri
         return false;
     }
 
-    const updateData = await updateResponse.json();
+    const updateData = await updateResponse.json() as AirtableRecordResponse;
     return updateData.records && updateData.records.length > 0 && updateData.records[0].id === recordId ? true : false;
 }
 
-export async function getPostmarkScheduledEmail(uuid?: string): Promise<any> {
+export async function getPostmarkScheduledEmail(uuid?: string): Promise<AirtableRecord | undefined> {
 
     if (!uuid) {
         console.error('Missing UUID to get email from schedule');
@@ -112,12 +131,16 @@ export async function getPostmarkScheduledEmail(uuid?: string): Promise<any> {
         return undefined;
     }
 
-    const data = await response.json();
+    const data = await response.json() as AirtableRecordResponse;
     return data.records && data.records.length > 0 ? data.records[0] : undefined;
 }
 
 
 export async function removeEmailFromPostmarkSchedule(id?: string): Promise<boolean> {
+    if (isRemoteReadOnlyMode()) {
+        warnRemoteMutationBlocked(`remove Postmark schedule email ${id ?? "unknown"}`);
+        return false;
+    }
 
     if (!id) {
         console.error('Missing ID to remove email from schedule');
@@ -134,7 +157,7 @@ export async function removeEmailFromPostmarkSchedule(id?: string): Promise<bool
     return true;
 }
 
-export async function getScreenshotOfPostmarkScheduledEmail(id?: string): Promise<any> {
+export async function getScreenshotOfPostmarkScheduledEmail(id?: string): Promise<string | undefined> {
 
     await fetch('https://postmark.centercentre.com');
 

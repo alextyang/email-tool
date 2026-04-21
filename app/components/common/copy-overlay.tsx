@@ -4,7 +4,7 @@ import { EditorContext } from "@/domain/context";
 import { Values } from "@/domain/values/valueCollection";
 import { Badge, Box, Flex } from "@mantine/core";
 import { IconCopy, IconCopyCheckFilled } from "@tabler/icons-react";
-import { useContext, useState } from "react";
+import React, { useContext, useState } from "react";
 
 /**
  * CopyOverlay component displays a badge over the parent component that allows users to copy a value to the clipboard.
@@ -17,7 +17,7 @@ export function CopyOverlay({ name, value }: { name: string, value?: string }) {
     const [hidden, setHidden] = useState(true);
     const [copied, setCopied] = useState(false);
 
-    const [editorState, setEditorState] = useContext(EditorContext);
+    const [editorState] = useContext(EditorContext);
     const emailValues = editorState.email?.values ?? new Values();
 
     if (!value)

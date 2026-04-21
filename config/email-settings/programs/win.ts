@@ -1,5 +1,4 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 import {
   CONFIRMATION,
   CONTENT,
@@ -10,7 +9,7 @@ import {
 
 const hide = true;
 
-export const WIN: Settings<ValuePart<any>> = {
+export const WIN: EmailSettings = {
   "Program:Win": {
     settings: {
       // PROGRAM

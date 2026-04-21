@@ -10,7 +10,7 @@ import { RemoteStep, StateContent } from "../step-template";
 
 export function SchedulePostmark({ shouldAutoStart }: { shouldAutoStart: boolean }) {
     const [editorState, setEditorState] = useContext(EditorContext);
-    const [emailStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
+    const [, , , editEmail] = useContext(SavedEmailsContext);
 
     const stateContent: StateContent = {
         waiting: {
@@ -81,24 +81,22 @@ export function SchedulePostmark({ shouldAutoStart }: { shouldAutoStart: boolean
         const emailId = values.resolveValue('Email ID', true);
         const subject = values.resolveValue('Subject', true);
         const automationId = values.resolveValue('Automation ID', true);
-        const sendDate = new Date(values.resolveValue('Send Date', true)).toISOString();
+        const sendDate = new Date(values.resolveValue('Send Date', true) ?? '').toISOString();
         const templateId = email.templateId;
         const tag = values.resolveValue('Email Tag', true) || 'default';
 
         if (editorState.email && !uuid) {
-            console.log('No UUID found for email');
-            editorState.email.uuid = crypto.randomUUID();
+            uuid = crypto.randomUUID();
+            editorState.email.uuid = uuid;
             await editEmail(editorState);
         }
 
         if (!emailId || !subject || !automationId || !sendDate || !templateId || !uuid) {
-            console.log('Missing required values to add email to schedule');
             return setMessage('Missing required values to add email to schedule.');
         }
 
         if (!email.hasPostmarkAction && !email.hasWaitAction && !email.usesPostmarkTool) {
             const success = await addEmailToPostmarkSchedule(uuid, emailId, subject, automationId, new Date(sendDate), templateId, tag);
-            console.log("Published email to Postmark Tool: " + success);
 
             if (!success) return setMessage('Failed to add email to schedule. Please try again.');
 
@@ -117,7 +115,6 @@ export function SchedulePostmark({ shouldAutoStart }: { shouldAutoStart: boolean
         } else {
             const testSuccess = await testPostmarkScheduleEmail(uuid);
 
-            console.log("Tested email in Postmark Tool: " + testSuccess);
             if (!testSuccess) return setMessage('Failed to retest email in Postmark Tool. Please try again.');
         }
 
@@ -129,7 +126,6 @@ export function SchedulePostmark({ shouldAutoStart }: { shouldAutoStart: boolean
         if (!id || !editorState.email) return;
 
         const deleteSuccess = await removeEmailFromPostmarkSchedule(id);
-        console.log("Removed email from Postmark Tool: " + deleteSuccess);
 
         if (!deleteSuccess) return;
 

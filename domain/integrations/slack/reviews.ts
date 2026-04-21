@@ -11,7 +11,7 @@ export const getNextReviewer = (): number => {
 
 export const getLastReviewer = (): number => {
     try {
-        let lastReviewedStr = loadStringFromLocalStorage('lastReviewed');
+        const lastReviewedStr = loadStringFromLocalStorage('lastReviewed');
         const lastReviewed = lastReviewedStr ? parseInt(lastReviewedStr) : 0;
         return lastReviewed;
     } catch (error) {
@@ -37,7 +37,7 @@ export const getNextFinalReviewer = (currentReviewerIndex: number): number => {
 
 export const getLastFinalReviewer = (): number => {
     try {
-        let lastReviewedStr = loadStringFromLocalStorage('lastFinalReviewed');
+        const lastReviewedStr = loadStringFromLocalStorage('lastFinalReviewed');
         const lastReviewed = lastReviewedStr ? parseInt(lastReviewedStr) : 0;
         return lastReviewed;
     } catch (error) {
@@ -53,7 +53,7 @@ export const logFinalReviewer = (index: number): void => {
 
 export const getSelf = (): number => {
     try {
-        let selfStr = loadStringFromLocalStorage('self');
+        const selfStr = loadStringFromLocalStorage('self');
         const self = selfStr ? parseInt(selfStr) : 0;
         return self;
     } catch (error) {

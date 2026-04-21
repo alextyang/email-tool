@@ -56,9 +56,7 @@ export function CreateWaitAction({ shouldAutoStart }: { shouldAutoStart: boolean
                                 </Box>
                             </Flex>
                         </Flex>
-                        {/* <Anchor href={createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true))} target="_blank"> */}
                         <Button variant="outline" color="blue.5" h={40} mt={10} mr={-5} rightSection={<IconExternalLink />} onClick={() => openPopup(createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true)))} >Open Automation</Button>
-                        {/* </Anchor> */}
                     </Flex>
                     <Box px={10}>
                         <Text size="xs" c="dimmed" >Remember to screenshot the final wait action for review.</Text>
@@ -99,9 +97,7 @@ export function CreateWaitAction({ shouldAutoStart }: { shouldAutoStart: boolean
                                 </Box>
                             </Flex>
                         </Flex>
-                        {/* <Anchor href={createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true))} target="_blank"> */}
                         <Button variant="outline" color="blue.5" h={40} mt={10} mr={-5} rightSection={<IconExternalLink />} onClick={() => openPopup(createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true)))} >Open Automation</Button>
-                        {/* </Anchor> */}
                     </Flex>
                     <Box px={10}>
                         <Text size="xs" c="dimmed" >Remember to screenshot the final wait action for review.</Text>
@@ -126,11 +122,9 @@ export function CreateWaitAction({ shouldAutoStart }: { shouldAutoStart: boolean
             title: 'Created Wait Action',
             subtitle: 'Email scheduled with wait action.',
             rightContent:
-                // <Anchor href={createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true))} target="_blank">
                 <Button variant="light" color="green.5" h={40} rightSection={<IconExternalLink />} onClick={() => openPopup(createAutomationLink(editorState.email?.values?.resolveValue('Automation ID', true)))}>
                     Edit Automation
                 </Button>
-            // </Anchor>
         }
     };
 
@@ -143,7 +137,7 @@ export function CreateWaitAction({ shouldAutoStart }: { shouldAutoStart: boolean
         return editorState.email?.hasWaitAction !== undefined && editorState.email?.hasWaitAction === true;
     }
 
-    const tryUndo = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryUndo = async (): Promise<boolean | void> => {
         setEditorState((prev) => ({
             ...prev,
             email: {
@@ -155,7 +149,7 @@ export function CreateWaitAction({ shouldAutoStart }: { shouldAutoStart: boolean
         return true;
     }
 
-    const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryAction = async (): Promise<boolean | void> => {
         setEditorState((prev) => ({
             ...prev,
             email: {
@@ -169,7 +163,7 @@ export function CreateWaitAction({ shouldAutoStart }: { shouldAutoStart: boolean
 
     if (editorState.email?.values?.getCurrentValue('Is Ongoing Automation') === 'Is Ongoing Automation') {
         if (isReady() && !isDone())
-            tryAction(() => { });
+            tryAction();
         return null; // Skip if this is a variation email or excluded from QA checklist
     }
 

@@ -1,52 +1,38 @@
 "use server";
 
+import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 
-export async function getToken(code?: string, refreshToken?: string) {
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams(
-            code ? {
-                code,
-                client_id: process.env.GOOGLE_CLIENT_ID ?? '',
-                client_secret: process.env.GOOGLE_CLIENT_SECRET ?? '',
-                redirect_uri: process.env.GOOGLE_REDIRECT_URI ?? '',
-                grant_type: 'authorization_code',
-            } : {
-                refresh_token: refreshToken ?? '',
-                client_id: process.env.GOOGLE_CLIENT_ID ?? '',
-                client_secret: process.env.GOOGLE_CLIENT_SECRET ?? '',
-                grant_type: 'refresh_token',
-            }),
-    });
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_TOKEN_INFO_URL = "https://www.googleapis.com/oauth2/v1/tokeninfo";
+const GOOGLE_DRIVE_FILE_ID_REGEX = /\/d\/([a-zA-Z0-9_-]+)/;
+const GOOGLE_DRIVE_API_BASE_URL = "https://www.googleapis.com/drive/v3/files";
+const GOOGLE_DOCS_API_BASE_URL = "https://docs.googleapis.com/v1/documents";
 
-    if (!res.ok) {
-        console.error('Failed to fetch token');
-        console.error('Response: ', res);
-    }
-
-    return res.json();
-}
-
-export async function testGoogleToken(token: string) {
-    if (!token || token === '') {
-        console.error('No token provided');
-        return;
-    }
-    const res = await fetch('https://www.googleapis.com/oauth2/v1/tokeninfo?access_token=' + token, {
-        method: 'GET',
-        headers: {
-            'Authorization': `Bearer ${token}`,
-        },
-    });
-    if (!res.ok) {
-        console.error('Failed to test token: ', token);
-        console.error('Response: ', res);
-    }
-    return res.json();
-}
+export type TokenResponse = {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    scope?: string;
+    token_type?: string;
+    [key: string]: unknown;
+};
+type GoogleApiErrorResponse = {
+    error?: {
+        message?: string;
+    };
+};
+type DriveFileMetadata = {
+    name?: string;
+    parents?: string[];
+};
+type DriveFileCopyResponse = {
+    id?: string;
+    name?: string;
+};
+type GoogleDocResponse = {
+    title?: string;
+    body?: unknown;
+};
 
 type CopyDocResult = {
     success: boolean;
@@ -55,105 +41,12 @@ type CopyDocResult = {
     error?: string;
 };
 
-export async function copyGoogleDocByUrl(docUrl: string, newName: string, accessToken: string): Promise<CopyDocResult> {
-    try {
-        // Extract File ID from URL
-        const match = docUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
-        if (!match || !match[1]) {
-            return { success: false, error: 'Invalid Google Docs URL' };
-        }
-
-        const fileId = match[1].trim();
-        console.log('Copying Google Doc:', fileId);
-
-
-        // Get the file metadata to determine folder and name
-        const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=name,parents&supportsAllDrives=true`, {
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-            },
-        });
-
-        if (!metaRes.ok) {
-            console.log('Copying Google Doc:', metaRes);
-
-            return { success: false, error: 'Failed to fetch file metadata' };
-        }
-
-        const { name, parents } = await metaRes.json();
-
-        // Copy the file
-        const copyRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/copy?supportsAllDrives=true`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                name: newName,
-                parents: parents, // Same folder as original
-            }),
-        });
-
-        if (!copyRes.ok) {
-            const err = await copyRes.json();
-            return { success: false, error: `Copy failed: ${err.error?.message || 'Unknown error'}` };
-        }
-
-        const newFile = await copyRes.json();
-        return {
-            success: true,
-            newFileId: newFile.id,
-            newFileName: newFile.name,
-        };
-    } catch (err: any) {
-        return { success: false, error: err.message || 'Unexpected error' };
-    }
-}
-
-
 export type GetContentDocResult = {
     success: boolean;
-    content?: any;
+    content?: unknown;
     title?: string;
     error?: string;
 };
-
-export async function getGoogleDocContentByUrl(docUrl: string, accessToken: string): Promise<GetContentDocResult> {
-    try {
-        // Extract File ID from URL
-        const match = docUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
-        if (!match || !match[1]) {
-            return { success: false, error: 'Invalid Google Docs URL' };
-        }
-
-        const fileId = match[1].trim();
-        console.log('Reading Google Doc:', fileId);
-
-        // Get the document content
-        const contentRes = await fetch(`https://docs.googleapis.com/v1/documents/${fileId}`, {
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-            },
-        });
-
-        if (!contentRes.ok) {
-            return { success: false, error: 'Failed to fetch document content' };
-        }
-
-        const docData = await contentRes.json();
-        const originalText = docData.body;
-
-        return {
-            success: true,
-            content: originalText,
-            title: docData.title || 'Untitled Document',
-        };
-
-    } catch (err: any) {
-        return { success: false, error: err.message || 'Unexpected error' };
-    }
-}
 
 type CreateSiblingDocResult = {
     success: boolean;
@@ -161,109 +54,201 @@ type CreateSiblingDocResult = {
     newFileName?: string;
     error?: string;
 };
-export async function createSiblingGoogleDoc(docUrl: string, newName: string, edits: any, accessToken: string): Promise<CreateSiblingDocResult> {
-    try {
-        // Extract File ID from URL
-        const match = docUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
-        if (!match || !match[1]) {
-            return { success: false, error: 'Invalid Google Docs URL' };
-        }
-
-        const fileId = match[1].trim();
-        console.log('Creating sibling Google Doc:', fileId);
-
-        // Get the file metadata to determine folder
-        const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=parents&supportsAllDrives=true`, {
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-            },
-        });
-
-        if (!metaRes.ok) {
-            return { success: false, error: 'Failed to fetch file metadata' };
-        }
-
-        const { parents } = await metaRes.json();
-
-        // Copy the file
-        const copyRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/copy?supportsAllDrives=true`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                name: newName,
-                parents: parents, // Same folder as original
-            }),
-        });
-
-        if (!copyRes.ok) {
-            const err = await copyRes.json();
-            return { success: false, error: `Copy failed: ${err.error?.message || 'Unknown error'}` };
-        }
-
-        const newDoc = await copyRes.json();
-        const newFileId = newDoc.id;
-
-        // Send batchUpdate
-        const updateRes = await fetch(`https://docs.googleapis.com/v1/documents/${newFileId}:batchUpdate`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ requests: edits }),
-        });
-
-        if (!updateRes.ok) {
-            const error = await updateRes.text();
-            console.log('Update failed:', error);
-
-            return { success: false, error: error };
-        }
-
-        const updateData = await updateRes.json();
-
-        console.log('Document updated successfully:', updateData);
-
-
-        return {
-            success: true,
-            newFileId,
-            newFileName: newName,
-        };
-
-    } catch (err: any) {
-        return { success: false, error: err.message || 'Unexpected error' };
-    }
-}
-
 
 type DeleteDocResult = {
     success: boolean;
     error?: string;
 };
 
-export async function deleteGoogleDocByUrl(url: string, accessToken: string): Promise<DeleteDocResult> {
-    if (!url || !accessToken) {
-        return { success: false, error: 'Missing file ID or access token' };
+type GoogleDocsBatchUpdateRequest = Record<string, unknown>;
+
+export async function getToken(code?: string, refreshToken?: string): Promise<TokenResponse> {
+    const body = new URLSearchParams(
+        code
+            ? {
+                code,
+                client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+                client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+                redirect_uri: process.env.GOOGLE_REDIRECT_URI ?? "",
+                grant_type: "authorization_code",
+            }
+            : {
+                refresh_token: refreshToken ?? "",
+                client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+                client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+                grant_type: "refresh_token",
+            },
+    );
+
+    const res = await fetch(GOOGLE_TOKEN_URL, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body,
+    });
+
+    if (!res.ok) {
+        console.error("Failed to fetch token");
+        console.error("Response: ", res);
     }
 
-    const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
-    if (!match || !match[1]) {
-        return { success: false, error: 'Invalid Google Docs URL' };
+    return readGoogleJsonResponse<TokenResponse>(res);
+}
+
+export async function testGoogleToken(token: string): Promise<TokenResponse | undefined> {
+    if (!token || token === "") {
+        console.error("No token provided");
+        return;
     }
 
-    const fileId = match[1];
+    const res = await fetch(`${GOOGLE_TOKEN_INFO_URL}?access_token=${token}`, {
+        method: "GET",
+        headers: getBearerHeaders(token),
+    });
+
+    if (!res.ok) {
+        console.error("Failed to test token: ", token);
+        console.error("Response: ", res);
+    }
+
+    return readGoogleJsonResponse<TokenResponse>(res);
+}
+
+export async function copyGoogleDocByUrl(docUrl: string, newName: string, accessToken: string): Promise<CopyDocResult> {
+    try {
+        const fileId = extractGoogleDocId(docUrl);
+        if (!fileId) {
+            return { success: false, error: "Invalid Google Docs URL" };
+        }
+
+        console.log("Copying Google Doc:", fileId);
+
+        const metadataResult = await fetchDriveFileMetadata(fileId, accessToken, "name,parents");
+        if (!metadataResult.success) {
+            console.log("Copying Google Doc:", metadataResult.response);
+            return { success: false, error: "Failed to fetch file metadata" };
+        }
+
+        const copyResult = await copyDriveFile(fileId, newName, metadataResult.metadata.parents, accessToken);
+        if (!copyResult.success) {
+            return { success: false, error: copyResult.error };
+        }
+
+        return {
+            success: true,
+            newFileId: copyResult.file.id,
+            newFileName: copyResult.file.name,
+        };
+    } catch (err: unknown) {
+        return { success: false, error: getErrorMessage(err) };
+    }
+}
+
+export async function getGoogleDocContentByUrl(docUrl: string, accessToken: string): Promise<GetContentDocResult> {
+    try {
+        const fileId = extractGoogleDocId(docUrl);
+        if (!fileId) {
+            return { success: false, error: "Invalid Google Docs URL" };
+        }
+
+        console.log("Reading Google Doc:", fileId);
+
+        const contentRes = await fetch(`${GOOGLE_DOCS_API_BASE_URL}/${fileId}`, {
+            headers: getBearerHeaders(accessToken),
+        });
+
+        if (!contentRes.ok) {
+            return { success: false, error: "Failed to fetch document content" };
+        }
+
+        const docData = await readGoogleJsonResponse<GoogleDocResponse>(contentRes);
+
+        return {
+            success: true,
+            content: docData.body,
+            title: docData.title || "Untitled Document",
+        };
+    } catch (err: unknown) {
+        return { success: false, error: getErrorMessage(err) };
+    }
+}
+
+export async function createSiblingGoogleDoc(docUrl: string, newName: string, edits: GoogleDocsBatchUpdateRequest[], accessToken: string): Promise<CreateSiblingDocResult> {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = newName || docUrl || "unknown";
+        const error = getRemoteReadOnlyMessage(`create Google doc copy ${identifier}`);
+        warnRemoteMutationBlocked(`create Google doc copy ${identifier}`);
+        return { success: false, error };
+    }
 
     try {
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?supportsAllDrives=true`, {
-            method: 'PATCH',
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-            },
+        const fileId = extractGoogleDocId(docUrl);
+        if (!fileId) {
+            return { success: false, error: "Invalid Google Docs URL" };
+        }
+
+        console.log("Creating sibling Google Doc:", fileId);
+
+        const metadataResult = await fetchDriveFileMetadata(fileId, accessToken, "parents");
+        if (!metadataResult.success) {
+            return { success: false, error: "Failed to fetch file metadata" };
+        }
+
+        const copyResult = await copyDriveFile(fileId, newName, metadataResult.metadata.parents, accessToken);
+        if (!copyResult.success) {
+            return { success: false, error: copyResult.error };
+        }
+        if (!copyResult.file.id) {
+            return { success: false, error: "Copy failed: Unknown error" };
+        }
+
+        const updateRes = await fetch(`${GOOGLE_DOCS_API_BASE_URL}/${copyResult.file.id}:batchUpdate`, {
+            method: "POST",
+            headers: getJsonBearerHeaders(accessToken),
+            body: JSON.stringify({ requests: edits }),
+        });
+
+        if (!updateRes.ok) {
+            const error = await updateRes.text();
+            console.log("Update failed:", error);
+            return { success: false, error };
+        }
+
+        const updateData = await readGoogleJsonResponse<unknown>(updateRes);
+        console.log("Document updated successfully:", updateData);
+
+        return {
+            success: true,
+            newFileId: copyResult.file.id,
+            newFileName: newName,
+        };
+    } catch (err: unknown) {
+        return { success: false, error: getErrorMessage(err) };
+    }
+}
+
+export async function deleteGoogleDocByUrl(url: string, accessToken: string): Promise<DeleteDocResult> {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = url || "unknown";
+        const error = getRemoteReadOnlyMessage(`delete Google doc ${identifier}`);
+        warnRemoteMutationBlocked(`delete Google doc ${identifier}`);
+        return { success: false, error };
+    }
+
+    if (!url || !accessToken) {
+        return { success: false, error: "Missing file ID or access token" };
+    }
+
+    const fileId = extractGoogleDocId(url);
+    if (!fileId) {
+        return { success: false, error: "Invalid Google Docs URL" };
+    }
+
+    try {
+        const res = await fetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}?supportsAllDrives=true`, {
+            method: "PATCH",
+            headers: getJsonBearerHeaders(accessToken),
             body: JSON.stringify({ trashed: true }),
         });
 
@@ -271,10 +256,92 @@ export async function deleteGoogleDocByUrl(url: string, accessToken: string): Pr
             return { success: true };
         }
 
-        const error = await res.json();
-        return { success: false, error: error?.error?.message || 'Failed to delete document' };
-
-    } catch (err: any) {
-        return { success: false, error: err.message || 'Unexpected error' };
+        return { success: false, error: await readGoogleApiError(res, "Failed to delete document") };
+    } catch (err: unknown) {
+        return { success: false, error: getErrorMessage(err) };
     }
+}
+
+export async function readGoogleJsonResponse<TResponse>(response: Response): Promise<TResponse> {
+    return await response.json() as TResponse;
+}
+
+export async function readGoogleApiError(response: Response, fallbackMessage: string): Promise<string> {
+    try {
+        const error = await readGoogleJsonResponse<GoogleApiErrorResponse>(response);
+        return error.error?.message || fallbackMessage;
+    } catch {
+        return fallbackMessage;
+    }
+}
+
+function getErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : "Unexpected error";
+}
+
+function extractGoogleDocId(docUrl: string): string | undefined {
+    const match = docUrl.match(GOOGLE_DRIVE_FILE_ID_REGEX);
+    return match?.[1]?.trim();
+}
+
+function getBearerHeaders(accessToken: string): HeadersInit {
+    return {
+        Authorization: `Bearer ${accessToken}`,
+    };
+}
+
+function getJsonBearerHeaders(accessToken: string): HeadersInit {
+    return {
+        ...getBearerHeaders(accessToken),
+        "Content-Type": "application/json",
+    };
+}
+
+async function fetchDriveFileMetadata(
+    fileId: string,
+    accessToken: string,
+    fields: string,
+): Promise<
+    | { success: true; metadata: DriveFileMetadata }
+    | { success: false; response: Response }
+> {
+    const response = await fetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}?fields=${fields}&supportsAllDrives=true`, {
+        headers: getBearerHeaders(accessToken),
+    });
+
+    if (!response.ok) {
+        return { success: false, response };
+    }
+
+    const metadata = await readGoogleJsonResponse<DriveFileMetadata>(response);
+    return { success: true, metadata };
+}
+
+async function copyDriveFile(
+    fileId: string,
+    newName: string,
+    parents: string[] | undefined,
+    accessToken: string,
+): Promise<
+    | { success: true; file: DriveFileCopyResponse }
+    | { success: false; error: string }
+> {
+    const response = await fetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}/copy?supportsAllDrives=true`, {
+        method: "POST",
+        headers: getJsonBearerHeaders(accessToken),
+        body: JSON.stringify({
+            name: newName,
+            parents,
+        }),
+    });
+
+    if (!response.ok) {
+        return {
+            success: false,
+            error: `Copy failed: ${await readGoogleApiError(response, "Unknown error")}`,
+        };
+    }
+
+    const file = await readGoogleJsonResponse<DriveFileCopyResponse>(response);
+    return { success: true, file };
 }

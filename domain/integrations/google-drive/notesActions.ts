@@ -1,7 +1,14 @@
 "use server";
 
+import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 
 export async function saveNotesDoc(notesName: string, docUrl: string, recordIds: string[], programTable: string, originalIds: string[], pdfUrl?: string) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = notesName || docUrl || "unknown";
+        const error = getRemoteReadOnlyMessage(`save collaborative notes ${identifier}`);
+        warnRemoteMutationBlocked(`save collaborative notes ${identifier}`);
+        return { success: false, error };
+    }
 
     if (!pdfUrl || pdfUrl === '') {
         const res = await fetch('https://pdf.centercentre.com/view', {
@@ -71,6 +78,13 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
 }
 
 export async function undoSaveNotesDoc(recordIds: string[], programTable: string, originalIds: string[]) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = recordIds[0] ?? originalIds[0] ?? programTable ?? "unknown";
+        const error = getRemoteReadOnlyMessage(`undo collaborative notes ${identifier}`);
+        warnRemoteMutationBlocked(`undo collaborative notes ${identifier}`);
+        return { success: false, error };
+    }
+
     for (const recordId of recordIds) {
         const updatePDFRes = await fetch('https://api.airtable.com/v0/applHtcejl4tEXatp/Calendar', {
             method: 'PATCH',

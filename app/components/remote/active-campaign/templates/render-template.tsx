@@ -66,7 +66,7 @@ export function RenderTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
             editorState.email?.hasRendered !== undefined && editorState.email?.hasRendered === editorState.email?.templateId;
     }
 
-    const tryUndo = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryUndo = async (): Promise<boolean | void> => {
 
         setEditorState((prev) => ({
             ...prev,
@@ -79,7 +79,7 @@ export function RenderTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
         return true;
     }
 
-    const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryAction = async (): Promise<boolean | void> => {
         // openPopup(createTemplateLink(editorState.email?.templateId));
 
         await new Promise((resolve) => setTimeout(resolve, 5000));

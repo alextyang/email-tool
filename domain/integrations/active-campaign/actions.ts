@@ -1,10 +1,10 @@
 "use server";
 
 import { Email } from "../../schema";
+import { isActiveCampaignEntity } from "./api-helpers";
 import { createCampaignMessage, createEmptyCampaign, editMessage, getCampaign, getMessage, getTemplate, populateCampaign, postTemplate } from "./api";
 
-const DEBUG = true;
-export async function createTemplate(email: Email): Promise<any> {
+export async function createTemplate(email: Email) {
     if (!email.values) return 'No email found.';
     if (!email.values.resolveValue("Subject")) {
         console.error("Subject is required and wasn't found.", email);
@@ -14,28 +14,23 @@ export async function createTemplate(email: Email): Promise<any> {
         console.error("HTML is required and wasn't found.", email);
         return 'HTML is required and wasn\'t found.';
     }
-    const emailName = email.values.resolveValue("Email Name");
+    const emailName = email.values.resolveValue("Email Name") ?? "";
     const emailHtml = email.HTML;
 
-    if (DEBUG) console.log("Creating template " + emailName, emailHtml);
-    const res = await postTemplate(emailName, emailHtml);
-    console.log("Created template " + emailName, res);
-
-    return res;
+    return await postTemplate(emailName, emailHtml);
 }
 
 
-export async function createCampaign(email: Email, token: string): Promise<any> {
+export async function createCampaign(email: Email, token: string) {
     if (!email.values) return 'No email found.';
 
-    const name = email.values.resolveValue("Email Name");
+    const name = email.values.resolveValue("Email Name") ?? "";
 
     const postCampaignResponse = await createEmptyCampaign({
         name: name,
     });
-    console.log("Created empty campaign", postCampaignResponse);
 
-    const campaignID = postCampaignResponse['id'];
+    const campaignID = postCampaignResponse.id;
 
     const messageResponse = await createCampaignMessage(campaignID, {
         subject: 'Test Subject',
@@ -45,27 +40,22 @@ export async function createCampaign(email: Email, token: string): Promise<any> 
         fromName: 'Jared Spool',
         editorVersion: 3,
     }, token);
-    console.log("Created campaign message", messageResponse);
 
-    const upgradedMessageResponse = await editMessage(messageResponse['id'], { editorVersion: "3", }, token);
-    const messageID = upgradedMessageResponse['id'];
-    console.log("Upgraded message", upgradedMessageResponse);
+    const upgradedMessageResponse = await editMessage(messageResponse.id, { editorVersion: "3", }, token);
+    const messageID = upgradedMessageResponse.id;
 
     const templateResponse = await createTemplate(email);
-    const templateID = templateResponse['template']['id'];
-    console.log("Created template", templateResponse, templateID);
+    if (typeof templateResponse === "string") return templateResponse;
+    if (!isActiveCampaignEntity(templateResponse.template)) return "Failed to create template.";
+    const templateID = templateResponse.template.id;
 
 
-    const res = await populateCampaign(campaignID + '', messageID + '', templateID, token);
-    console.log("Populated campaign message", res);
+    await populateCampaign(campaignID + '', messageID + '', templateID, token);
 
 
     const usedTemplate = await getTemplate(templateID);
     const finalMessage = await getMessage(messageID);
     const finalCampaign = await getCampaign(campaignID);
 
-    console.log("Final result: ", { usedTemplate, finalMessage, finalCampaign });
-
     return { usedTemplate, finalMessage, finalCampaign };
 }
-

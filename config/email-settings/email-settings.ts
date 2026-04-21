@@ -1,5 +1,4 @@
-import { ValuePart } from "@/domain/values/valueCollection";
-import { Settings } from "../../domain/schema";
+import { EmailSettings } from "../types";
 import { AI } from "./programs/ai";
 import { LOA } from "./programs/loa";
 import { METRICS } from "./programs/metrics";
@@ -16,7 +15,7 @@ export const REQUIRED_SEND_VALUES = ['Send Date', 'Subject', 'Send Type', 'From 
 
 const hide = true; // You can hide values from the user by adding this flag to the setting.
 
-export const SETTINGS: Settings<ValuePart<any>> = {
+export const SETTINGS: EmailSettings = {
     settings: { // Global default values. Can be accessed/overridden by program or email-type-specific settings.
         // *** TEMPLATES ***
         'Template Name': { value: '{Send Date (YYYY-MM-DD)} {Email Name (Shorthand)}', hide },

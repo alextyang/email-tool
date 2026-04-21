@@ -1,9 +1,8 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 
 const hide = true;
 
-export const TUXS: Settings<ValuePart<any>> = {
+export const TUXS: EmailSettings = {
   "Program:TUXS": {
     settings: {
       // PROGRAM
@@ -517,4 +516,3 @@ export const TUXS: Settings<ValuePart<any>> = {
     },
   },
 }
-

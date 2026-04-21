@@ -1,5 +1,6 @@
 import { EditorContext } from "@/domain/context";
 import { deleteTemplate, postTemplate } from "@/domain/integrations/active-campaign/api";
+import { isActiveCampaignEntity } from "@/domain/integrations/active-campaign/api-helpers";
 import { createTemplateLink } from "@/domain/integrations/links";
 import { openPopup } from "@/domain/interface/popup";
 import { Button, Flex, Loader, ThemeIcon } from "@mantine/core";
@@ -40,11 +41,9 @@ export function CreateTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
             title: 'Couldn\'t Create a Template',
             subtitle: 'You may need to create a Template manually.',
             rightContent:
-                // <Anchor href={createTemplateLink(editorState.email?.templateId ?? '')} target="_blank">
                 <Button variant="light" color="orange.9" h={40} rightSection={<IconExternalLink />} onClick={() => openPopup(createTemplateLink(editorState.email?.templateId ?? ''))} >
                     Edit Templates
                 </Button>
-            // </Anchor>
         },
         succeeded: {
             icon: <ThemeIcon w={50} h={50} color="green.6"><IconChecklist size={30} strokeWidth={2.5} /></ThemeIcon>,
@@ -52,9 +51,6 @@ export function CreateTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
             subtitle: 'Created a Template with this HTML.',
             rightContent:
                 <Flex gap={10}>
-                    {/* <ActionIcon variant="light" color="gray.5" h={40} w={40} onClick={() => copy(editorState.email?.templateId)}>
-                        <IconCopy />
-                    </ActionIcon> */}
                     {editorState.email?.campaignId ? '' :
                         <Button variant="light" color="green.5" h={40} rightSection={<IconExternalLink />}
                             onClick={() => openPopup(createTemplateLink(editorState.email?.templateId))} >
@@ -89,9 +85,10 @@ export function CreateTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
             return setMessage('Email Name is required and wasn\'t found.');
 
         const template = (await postTemplate(emailName, html)).template;
-        console.log("Created template " + emailName, template);
 
-        if (!template.id) return setMessage(template);
+        if (!isActiveCampaignEntity(template)) {
+            return setMessage(typeof template === "string" ? template : "Failed to create template.");
+        }
 
         setEditorState((prev) => ({
             ...prev,
@@ -108,9 +105,7 @@ export function CreateTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
         const templateId = editorState.email?.templateId;
         if (!templateId) return;
 
-        console.log("Deleting template", templateId);
-        const res = await deleteTemplate(templateId);
-        console.log("Deleted template", res);
+        await deleteTemplate(templateId);
 
         setEditorState((prev) => ({
             ...prev,

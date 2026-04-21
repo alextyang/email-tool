@@ -1,8 +1,8 @@
 "use server";
 
+import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 import crypto from "crypto";
 import SFTPClient from "ssh2-sftp-client";
-import { Readable } from "stream";
 
 
 const SFTP_USER = process.env.FTP_USER;
@@ -14,10 +14,14 @@ const REMOTE_DIR = "/home/asset/emails/img";
 
 
 export async function saveFileAction(file: File) {
+    if (isRemoteReadOnlyMode()) {
+        const identifier = file.name || "unknown";
+        warnRemoteMutationBlocked(`upload file ${identifier}`);
+        throw new Error(getRemoteReadOnlyMessage(`upload file ${identifier}`));
+    }
+
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    const fileStream = Readable.from(buffer);
-
     const sftp = new SFTPClient();
 
     const fileHash = crypto.createHash("sha256").update(buffer).digest("hex");

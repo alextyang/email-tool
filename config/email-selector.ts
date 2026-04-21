@@ -268,7 +268,7 @@ export const EMAIL_TYPES: Settings<string[]> = <const>{
 }
 
 function generateNumberedOptions(prefix: string = '', limit: number = 12) {
-    let options = [];
+    const options = [];
     for (let i = 1; i <= limit; i++) {
         options.push(prefix + (prefix.length > 0 ? ' ' : '') + i);
     }
@@ -276,7 +276,7 @@ function generateNumberedOptions(prefix: string = '', limit: number = 12) {
 }
 
 function generateWeeklyDefaultTopics(limit: number = 6) {
-    let weeks: {
+    const weeks: {
         [key: string]: {
             defaults: { [key: string]: string }
         }
@@ -293,9 +293,10 @@ function generateWeeklyDefaultTopics(limit: number = 6) {
 }
 
 import moment from "moment";
-import { Settings } from "../domain/schema";
+import { Settings } from "./types";
 function generateMonthOptions() {
-    let options = [], currentYear = moment().year();
+    const options = [];
+    const currentYear = moment().year();
     for (let year = currentYear - 2; year < currentYear + 1; year++) {
         for (let month = 0; month < 12; month++) {
             options.push(moment().month(month).year(year).format('MMMM yyyy'));

@@ -2,55 +2,106 @@ import moment from "moment-timezone";
 import { fetchAirtableData } from "../integrations/airtable/airtableActions";
 import { normalizeName } from "../variables/normalize";
 import { Variable, Variables } from "../variables/variableCollection";
+import type { TransformValue } from "../variables/transform-resolver";
 
 
 const DEBUG = false;
+const DEFAULT_VALUE_SOURCE: ValueSource = 'user';
+export type ResolvedValue = string;
+
+function resolveDateValue(value: TransformValue): TransformValue {
+    if (value instanceof Date) {
+        return value;
+    }
+
+    if (typeof value === "string") {
+        const nativeDate = new Date(value);
+        if (!Number.isNaN(nativeDate.valueOf()) && /(?:^\d{4}-\d{2}-\d{2}|GMT|T\d{2}:)/.test(value)) {
+            return nativeDate;
+        }
+
+        const isoDate = moment(value, moment.ISO_8601, true);
+        if (!isoDate.isValid()) {
+            return value;
+        }
+
+        return isoDate.toDate();
+    }
+
+    if (!moment(value as moment.MomentInput).isValid()) return value;
+
+    try {
+        return moment(value as moment.MomentInput).toDate();
+    }
+    catch (e) {
+        if (DEBUG) console.log("Couldn't cast " + value + ' to date', e);
+        return value;
+    }
+}
+
+function compareValueParts<T>(left: ValuePart<T | string>, right: ValuePart<T | string>): number {
+    const leftSourceIndex = VALUE_SOURCE_ORDER.indexOf(left.source ?? DEFAULT_VALUE_SOURCE);
+    const rightSourceIndex = VALUE_SOURCE_ORDER.indexOf(right.source ?? DEFAULT_VALUE_SOURCE);
+
+    if (leftSourceIndex !== rightSourceIndex) {
+        return leftSourceIndex - rightSourceIndex;
+    }
+
+    const leftPart = left.part ?? Number.MAX_SAFE_INTEGER;
+    const rightPart = right.part ?? Number.MAX_SAFE_INTEGER;
+    return leftPart - rightPart;
+}
+
 export class Values {
-    initialValues: Value<any>[] = [];
+    initialValues: Value[] = [];
 
-    addValue(name: string, value: ValuePart<any>) {
-        const key = this._resolveKey(name);
-        const loc = this.initialValues.find((v) => v.key === key)
-        if (loc) loc.addValue(value);
-        else this.initialValues.push(new Value(name, value));
-    }
-
-    setValue(name: string, value: ValuePart<any>) {
-        const key = this._resolveKey(name);
-        const loc = this.initialValues.find((v) => v.key === key)
-        if (DEBUG) console.log('Setting value', key, value, loc ? 'for another time' : 'for the first time');
-        if (loc) loc.setValue(value.value, value.source ?? 'user');
-        else this.initialValues.push(new Value(name, value));
-    }
-
-    getValueObj(key: string): Value<any> | undefined {
-        key = this._resolveKey(key);
+    private findValue(key: string): Value | undefined {
         return this.initialValues.find((v) => v.key === key);
     }
 
-    getCurrentValue(key: string): any | undefined {
-        key = this._resolveKey(key);
-        return this.initialValues.find((v) => v.key === key)?.currentValue;
+    addValue(name: string, value: ValuePart<unknown>) {
+        const key = this._resolveKey(name);
+        const loc = this.findValue(key);
+        if (loc) loc.addValue(value as ValuePart);
+        else this.initialValues.push(new Value(name, value as ValuePart));
     }
 
-    getAllValuesForTesting(key: string): any | undefined {
-        key = this._resolveKey(key);
-        return this.initialValues.find((v) => v.key === key)?.getAllValues();
+    setValue(name: string, value: ValuePart<unknown>) {
+        const key = this._resolveKey(name);
+        const loc = this.findValue(key);
+        if (DEBUG) console.log('Setting value', key, value, loc ? 'for another time' : 'for the first time');
+        if (loc) loc.setValue(value.value as ResolvedValue | undefined, value.source ?? DEFAULT_VALUE_SOURCE);
+        else this.initialValues.push(new Value(name, value as ValuePart));
     }
 
-    finalValue(key: string, showOnlyEditable: boolean = false): any | undefined {
+    getValueObj(key: string): Value | undefined {
         key = this._resolveKey(key);
-        return this.initialValues.find((v) => v.key === key)?.resolveWith(this, showOnlyEditable);
+        return this.findValue(key);
+    }
+
+    getCurrentValue(key: string): ResolvedValue | undefined {
+        key = this._resolveKey(key);
+        return this.findValue(key)?.currentValue as ResolvedValue | undefined;
+    }
+
+    getAllValuesForTesting(key: string): (ResolvedValue | undefined)[][] | undefined {
+        key = this._resolveKey(key);
+        return this.findValue(key)?.getAllValues() as (ResolvedValue | undefined)[][] | undefined;
+    }
+
+    finalValue(key: string, showOnlyEditable: boolean = false): ResolvedValue | undefined {
+        key = this._resolveKey(key);
+        return this.findValue(key)?.resolveWith(this, showOnlyEditable) as ResolvedValue | undefined;
     }
 
     isFetching(key: string): boolean {
         key = this._resolveKey(key);
-        const value = this.initialValues.find((v) => v.key === key);
+        const value = this.findValue(key);
         if (value === undefined) return false;
         return value.currentSource !== 'remote' && value.remoteType !== undefined;
     }
 
-    resolveValue(key: Variable | string, ignoreRecursionRisk: boolean = false, showOnlyEditable: boolean = false): any | undefined {
+    resolveValue(key: Variable | string, ignoreRecursionRisk: boolean = false, showOnlyEditable: boolean = false): ResolvedValue | undefined {
         if (typeof key === 'string') {
             if (!ignoreRecursionRisk)
                 console.warn('Resolving value for string, unsure of recursion', key);
@@ -61,24 +112,20 @@ export class Values {
         if (typeof value === 'string')
             value = new Variables(value, [key.key, ...key.parentKeys]).resolveWith(this);
 
-        if (key.type === 'Date' && moment(value).isValid())
-            try {
-                value = moment(value).toDate();
-            }
-            catch (e) {
-                if (DEBUG) console.log('Couldn\'t cast ' + value + ' to date', e);
-            }
+        const transformedValue: TransformValue = key.type === 'Date'
+            ? resolveDateValue(value)
+            : value;
 
-        return key.resolveTransforms(value, this);
+        return key.resolveTransforms(transformedValue, this) as ResolvedValue | undefined;
     }
 
     remoteType(key: string): FetchType | undefined {
         key = this._resolveKey(key);
-        const type = this.initialValues.find((v) => v.key === key)?.remoteType
+        const type = this.findValue(key)?.remoteType
         return type as FetchType;
     }
 
-    addDict(dict: { [key: string]: any }, source: string) {
+    addDict(dict: Record<string, unknown>, source: string) {
         Object.keys(dict).forEach((key) => {
             const value = dict[key];
             if (value !== undefined) {
@@ -90,7 +137,7 @@ export class Values {
         });
     }
 
-    addArrayDict(dict: { [key: string]: any[] }, source: string) {
+    addArrayDict(dict: Record<string, unknown[]>, source: string) {
         Object.keys(dict).forEach((key) => {
             const values = dict[key];
             if (values !== undefined) {
@@ -113,11 +160,12 @@ export class Values {
     }
 
     asArray(source?: string): string[] {
+        void source;
         return this.initialValues.map((v) => v.getCurrentValue()).filter((v) => v !== undefined) as string[];
     }
 
     _addArray(strings: string[], source?: string) {
-        strings.forEach((s, i) => {
+        strings.forEach((s) => {
             this.addValue(s, {
                 value: s,
                 source: (source ?? 'user') as ValueSource,
@@ -131,23 +179,23 @@ export class Values {
 
     hasValueFor(key: string): boolean {
         key = this._resolveKey(key);
-        return this.initialValues.find((v) => v.key === key)?.getCurrentValue() !== undefined;
+        return this.findValue(key)?.getCurrentValue() !== undefined;
     }
 
-    hasValueOf(value: any): boolean {
+    hasValueOf(value: unknown): boolean {
         value = this._resolveKey(value);
         return this.initialValues.find((a) => a.initialValues.find((v) => normalizeName(v.value) === value)) !== undefined;
     }
 
-    hasValueForOf(key: string, value: any): boolean {
+    hasValueForOf(key: string, value: unknown): boolean {
         key = this._resolveKey(key);
         value = this._resolveKey(value);
-        return this.initialValues.find((v) => v.key === key)?.initialValues.find((v) => normalizeName(v.value) === value) !== undefined;
+        return this.findValue(key)?.initialValues.find((v) => normalizeName(v.value) === value) !== undefined;
     }
 
     isHidden(key: string): boolean {
         key = this._resolveKey(key);
-        const value = this.initialValues.find((v) => v.key === key);
+        const value = this.findValue(key);
         if (value === undefined) return false;
         return value.initialValues.find((part) => part.hide)?.hide ?? false;
     }
@@ -161,12 +209,11 @@ export class Values {
         return values;
     }
 
-    asDict(): { [key: string]: Value<any>[] } {
+    asDict(): Record<string, Value> {
         return this.initialValues.reduce((acc, v) => {
-            const value = v;
-            if (value !== undefined) acc[v.key] = value;
+            if (v !== undefined) acc[v.key] = v;
             return acc;
-        }, {} as { [key: string]: any }) ?? {};
+        }, {} as Record<string, Value>) ?? {};
     }
 
     maxParts(): number {
@@ -179,12 +226,12 @@ export class Values {
         }, 0);
     }
 
-    _resolveKey(key: string) {
-        key = normalizeName(key);
-        return normalizeName(new Variables(key, [key]).resolveWith(this));
+    _resolveKey(key: unknown) {
+        const normalizedKey = normalizeName(key);
+        return normalizeName(new Variables(normalizedKey, [normalizedKey]).resolveWith(this));
     }
 
-    constructor(initalValues?: Value<any>[]) {
+    constructor(initalValues?: Value[]) {
         this.initialValues = initalValues?.map((v) => {
             return new Value(v.name, ...v.initialValues);
         }) ?? [];
@@ -193,7 +240,7 @@ export class Values {
 
 export type ValueSource = 'schedule' | 'email' | 'settings' | 'remote' | 'user';
 export const VALUE_SOURCE_ORDER: ValueSource[] = ['schedule', 'email', 'settings', 'remote', 'user'];
-export type ValuePart<T> = {
+export type ValuePart<T = ResolvedValue> = {
     value: T;
     part?: number;
     fetch?: FetchType;
@@ -204,7 +251,7 @@ export type ValuePart<T> = {
 export type FetchType = 'text' | 'airtable' | undefined;
 export const EDITABLE_FETCH_TYPES = ['text'];
 
-export class Value<T> {
+export class Value<T = ResolvedValue> {
     initialValues: ValuePart<T | string>[] = [];
     name: string;
     key: string;
@@ -279,10 +326,10 @@ export class Value<T> {
         return parts.join('');
     }
 
-    getAllValues(): any[][] | undefined {
+    getAllValues(): (T | string | undefined)[][] | undefined {
         if (this.initialValues.length === 0) return undefined;
         else if (this.initialValues.length === 1) return [[this.initialValues[0].value]];
-        let searchedValues = structuredClone(this.initialValues);
+        const searchedValues = structuredClone(this.initialValues);
 
         if (!this.partialValueSource(searchedValues))
             return [[searchedValues[searchedValues.length - 1].value]];
@@ -302,12 +349,12 @@ export class Value<T> {
         return array;
     }
 
-    get currentValue(): T | string | undefined {
-        return this.getCurrentValue();
+    get currentValue(): ResolvedValue | undefined {
+        return this.getCurrentValue() as ResolvedValue | undefined;
     }
 
     get remoteType(): FetchType {
-        let source = this.partialValueSource();
+        const source = this.partialValueSource();
         if (source === undefined)
             return this.initialValues[this.initialValues.length - 1].fetch;
         else
@@ -322,22 +369,23 @@ export class Value<T> {
         return this.source(this.currentSource).initialValues.find((part) => part.hide)?.hide ?? false;
     }
 
-    resolveWith(values: Values, showOnlyEditable: boolean = false) {
-        let resolvedValue = this.getCurrentValue(showOnlyEditable);
+    resolveWith(values: Values, showOnlyEditable: boolean = false): ResolvedValue | undefined {
+        const resolvedValue = this.getCurrentValue(showOnlyEditable);
         if (typeof resolvedValue === 'string')
-            resolvedValue = new Variables(resolvedValue, [this.key]).resolveWith(values);
-        return resolvedValue;
+            return new Variables(resolvedValue, [this.key]).resolveWith(values) as ResolvedValue | undefined;
+        return resolvedValue as ResolvedValue | undefined;
     }
 
     async populateRemote(values: Values) {
         try {
-            let resolvedValue = this.notSource('remote').resolveWith(values), promise = undefined;
+            const resolvedValue = this.notSource('remote').resolveWith(values);
+            let promise = undefined;
 
-            if (this.originalRemoteType && typeof resolvedValue === 'string' && this.currentSource !== 'remote' && (this.currentValue as string).length > 0)
+            if (this.shouldFetchRemote(resolvedValue))
                 promise = await this._fetchRemoteValue(resolvedValue);
             if (promise)
                 this.setValue(promise, 'remote');
-            else if (this.originalRemoteType && typeof resolvedValue === 'string' && this.currentSource !== 'remote' && (this.currentValue as string).length > 0)
+            else if (this.shouldFetchRemote(resolvedValue))
                 this.setValue('', 'remote');
         } catch (e) {
             console.warn('Error fetching remote value', e);
@@ -346,10 +394,18 @@ export class Value<T> {
 
     }
 
+    private shouldFetchRemote(resolvedValue: unknown): resolvedValue is string {
+        return Boolean(
+            this.originalRemoteType
+            && typeof resolvedValue === 'string'
+            && this.currentSource !== 'remote'
+            && typeof this.currentValue === 'string'
+            && this.currentValue.length > 0
+        );
+    }
+
     sortValues() {
-        this.initialValues = this.initialValues.sort((a, b) =>
-            (VALUE_SOURCE_ORDER.indexOf(a.source ?? 'user') ?? 0) + (a.part ?? 0 * 0.001) -
-            (VALUE_SOURCE_ORDER.indexOf(b.source ?? 'user') ?? 0) - (a.part ?? 0 * 0.001));
+        this.initialValues = this.initialValues.sort(compareValueParts);
     }
 
     toString() {
@@ -363,26 +419,25 @@ export class Value<T> {
 
 
     async _fetchRemoteValue(url: string) {
-        const fetchDef = this.initialValues.reverse().find((part) => part.fetch);
-        this.initialValues.reverse();
+        const fetchDef = [...this.initialValues].reverse().find((part) => part.fetch);
 
-        console.log('[VALUE][' + this.key.toUpperCase() + '] Populating remote value from ' + this.remoteType + ' at ' + url);
+        if (DEBUG) console.log('[VALUE][' + this.key.toUpperCase() + '] Populating remote value from ' + this.remoteType + ' at ' + url);
 
         if (fetchDef && fetchDef.fetch === 'airtable') {
-            console.log('[Airtable] Fetching setting', this.name, 'with url', url);
+            if (DEBUG) console.log('[Airtable] Fetching setting', this.name, 'with url', url);
             const response = await fetchAirtableData(url);
-            console.log('[Airtable] Fetched data', this.name, response);
+            if (DEBUG) console.log('[Airtable] Fetched data', this.name, response);
             if (response && response.records && response.records.length > 0) {
                 const fieldName = Object.keys(response.records[0].fields)[0];
-                return response.records[0].fields[fieldName];
+                return response.records[0].fields[fieldName] as ResolvedValue;
             }
         } else if (fetchDef && fetchDef.fetch === 'text') {
-            console.log('[Text] Fetching setting', this.name, 'with url', url);
+            if (DEBUG) console.log('[Text] Fetching setting', this.name, 'with url', url);
             const response = await fetch(url);
             if (response.ok) {
-                console.log('[Text] Fetched data', this.name, response);
+                if (DEBUG) console.log('[Text] Fetched data', this.name, response);
                 const text = await response.text();
-                console.log('[Text] Fetched data', this.name, text);
+                if (DEBUG) console.log('[Text] Fetched data', this.name, text);
                 return text;
             } else {
                 throw new Error('Failed to fetch text: ' + url);
@@ -392,4 +447,3 @@ export class Value<T> {
     }
 
 }
-

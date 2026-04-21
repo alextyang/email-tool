@@ -3,8 +3,21 @@
 import { Dispatch, SetStateAction, createContext } from "react";
 import { EditorState, GlobalSettings, ShowMessage } from "./schema";
 
-export const GlobalSettingsContext = createContext<[GlobalSettings, Dispatch<SetStateAction<GlobalSettings>>]>([{}, () => { }]);
+const noopSetGlobalSettings: Dispatch<SetStateAction<GlobalSettings>> = () => undefined;
+const noopShowMessage: ShowMessage = () => undefined;
+const noopSetEditorState: Dispatch<SetStateAction<EditorState>> = () => undefined;
+const noopSetEditorStateDelayed = () => undefined;
 
-export const MessageContext = createContext<ShowMessage>(() => { });
+export const GlobalSettingsContext = createContext<[GlobalSettings, Dispatch<SetStateAction<GlobalSettings>>]>([
+    {},
+    noopSetGlobalSettings,
+]);
 
-export const EditorContext = createContext<[EditorState, Dispatch<SetStateAction<EditorState>>, boolean, (state: EditorState) => void]>([{ step: 0 }, () => { }, true, () => { }]);
+export const MessageContext = createContext<ShowMessage>(noopShowMessage);
+
+export const EditorContext = createContext<[EditorState, Dispatch<SetStateAction<EditorState>>, boolean, (state: EditorState) => void]>([
+    { step: 0 },
+    noopSetEditorState,
+    true,
+    noopSetEditorStateDelayed,
+]);

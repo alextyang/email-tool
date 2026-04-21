@@ -1,8 +1,9 @@
+import { Email } from "@/domain/schema";
 import { isValidHttpUrl } from "@/domain/values/validation";
 import { createGoogleDocLink } from "../links";
 import { copyGoogleDocByUrl } from "./googleActions";
 
-export async function createReferenceDoc(email: any, googleAccessToken: string): Promise<any> {
+export async function createReferenceDoc(email: Email, googleAccessToken: string): Promise<Email | void> {
     const values = email?.values;
 
     if (!email || !values) return console.log('No email found.');

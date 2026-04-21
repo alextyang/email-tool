@@ -1,5 +1,4 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 import {
   CONFIRMATION,
   CONTENT,
@@ -11,7 +10,7 @@ import {
 
 const hide = true;
 
-export const STAND_OUT: Settings<ValuePart<any>> = {
+export const STAND_OUT: EmailSettings = {
   "Program:Stand Out": {
     settings: {
       // PROGRAM

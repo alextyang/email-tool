@@ -1,9 +1,8 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 
 const hide = true;
 
-export const TODAYS_SESSION: Settings<ValuePart<any>> = {
+export const TODAYS_SESSION: EmailSettings = {
   "Email Type:Today's Session ": {
     settings: {
       // INTERNAL
@@ -26,7 +25,7 @@ export const TODAYS_SESSION: Settings<ValuePart<any>> = {
   },
 };
 
-export const BEFORE_WEEK: Settings<ValuePart<any>> = {
+export const BEFORE_WEEK: EmailSettings = {
   "Email Type:Before Week ": {
     settings: {
       // INTERNAL
@@ -106,7 +105,7 @@ export const BEFORE_WEEK: Settings<ValuePart<any>> = {
   },
 };
 
-export const CERTIFICATE: Settings<ValuePart<any>> = {
+export const CERTIFICATE: EmailSettings = {
   "Email Type:Certificate ": {
     settings: {
       // INTERNAL
@@ -128,7 +127,7 @@ export const CERTIFICATE: Settings<ValuePart<any>> = {
   },
 };
 
-export const VESSEL: Settings<ValuePart<any>> = {
+export const VESSEL: EmailSettings = {
   "Email Type:Vessel ": {
     settings: {
       "Send Type": { value: "CAMPAIGN", hide },
@@ -154,7 +153,7 @@ export const VESSEL: Settings<ValuePart<any>> = {
   },
 };
 
-export const CONTENT: Settings<ValuePart<any>> = {
+export const CONTENT: EmailSettings = {
   "Email Type:Content ": {
     settings: {
       "Send Type": { value: "CAMPAIGN", hide },
@@ -179,7 +178,7 @@ export const CONTENT: Settings<ValuePart<any>> = {
   },
 };
 
-export const MESSAGE: Settings<ValuePart<any>> = {
+export const MESSAGE: EmailSettings = {
   "Email Type:Message ": {
     settings: {
       "Send Type": { value: "POSTMARK", hide },
@@ -192,7 +191,7 @@ export const MESSAGE: Settings<ValuePart<any>> = {
   },
 };
 
-export const RECEIPT: Settings<ValuePart<any>> = {
+export const RECEIPT: EmailSettings = {
   "Email Type:Receipt ": {
     settings: {
       "Email Name": { value: "{Price Type} Receipt", part: 2 },
@@ -246,7 +245,7 @@ export const RECEIPT: Settings<ValuePart<any>> = {
   },
 };
 
-export const CONFIRMATION: Settings<ValuePart<any>> = {
+export const CONFIRMATION: EmailSettings = {
   "Email Type:Confirmation ": {
     settings: {
       "Email Name": { value: "Confirmation", part: 2 },

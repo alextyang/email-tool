@@ -6,7 +6,8 @@
     "dev": "env TAILWIND_MODE=watch NODE_ENV=development NODE_OPTIONS='--inspect' next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint app config domain next.config.ts eslint.config.mjs --ext .js,.jsx,.ts,.tsx,.mjs",
+    "test": "tsx --test tests/**/*.test.ts"
   },
   "dependencies": {
     "@ant-design/nextjs-registry": "^1.0.2",
@@ -35,15 +36,10 @@
     "monaco-editor": "^0.52.2",
     "next": "^15.2.4",
     "number-to-words": "^1.2.4",
-    "parchment": "^3.0.0",
     "puppeteer": "^24.16.2",
-    "quill": "^2.0.3",
-    "quill-delta-to-html": "^0.12.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-email": "^4.0.7",
-    "react-lz-editor": "^0.12.1",
-    "react-quilljs": "^2.0.5",
     "seed-color": "^2.0.1",
     "seedrandom": "^3.0.5",
     "ssh2-sftp-client": "^12.0.1",
@@ -53,20 +49,23 @@
     "validatorjs": "^3.22.1"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.1.3",
     "@types/compression": "^1.7.5",
     "@types/node": "^20",
     "@types/number-to-words": "^1.2.3",
-    "@types/quill": "^2.0.14",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/ssh2-sftp-client": "^9.0.5",
     "@types/validatorjs": "^3.15.5",
     "autoprefixer": "^10.4.21",
+    "eslint": "^9.25.1",
+    "eslint-config-next": "^15.2.4",
     "postcss": "^8.5.3",
     "postcss-preset-mantine": "^1.17.0",
     "postcss-simple-vars": "^7.0.1",
     "tailwindcss": "^4.1.3",
+    "tsx": "^4.20.6",
     "tw-animate-css": "^1.2.8",
     "typescript": "^5"
   }

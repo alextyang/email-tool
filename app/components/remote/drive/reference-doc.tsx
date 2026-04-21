@@ -6,14 +6,12 @@ import { isValidHttpUrl } from "@/domain/values/validation";
 import { Values } from "@/domain/values/valueCollection";
 import { Anchor, Button, Flex, Loader, Text, TextInput, ThemeIcon } from "@mantine/core";
 import { IconClipboardCheck, IconClipboardText, IconClipboardX, IconExternalLink, IconLink } from "@tabler/icons-react";
-import { useContext, useEffect } from "react";
+import { useContext } from "react";
 import { RemoteStep, StateContent } from "../step-template";
 
 export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boolean }) {
-    const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
+    const [globalSettings] = useContext(GlobalSettingsContext);
     const [editorState, setEditorState] = useContext(EditorContext);
-
-    useEffect(() => { }, [shouldAutoStart]);
 
     if (editorState.email?.values?.getCurrentValue('Is Variation') === 'Is Variation') {
         return null; // Skip if this is a variation email
@@ -87,9 +85,6 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
             subtitle: 'Created content reference doc.',
             rightContent:
                 <Flex gap={10}>
-                    {/* <ActionIcon variant="light" color="gray.5" h={40} w={40} onClick={() => copy((editorState.email?.referenceDocURL ?? ''))}>
-                        <IconCopy />
-                    </ActionIcon> */}
                     <Button variant="light" color="green.4" h={40} rightSection={<IconExternalLink />} onClick={() => openPopup((editorState.email?.referenceDocURL ?? ''))} >
                         Open Doc
                     </Button>
@@ -117,14 +112,12 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
         const docName = values.resolveValue("Template Name", true) ?? '';
 
         if (!sourceDoc || !isValidHttpUrl(sourceDoc)) {
-            console.log("Invalid source doc", sourceDoc);
             return setMessage('Invalid source document link.');
         }
 
         const res = await copyGoogleDocByUrl(sourceDoc, docName, globalSettings.googleAccessToken ?? '');
 
         if (!res.success || !res.newFileId) {
-            console.log("Error copying doc", res.error);
             return setMessage(res.error);
         }
 
@@ -143,10 +136,8 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
         const referenceDocURL = editorState.email?.referenceDocURL;
         if (!referenceDocURL) return true;
 
-        console.log("Deleting reference doc", referenceDocURL);
         const res = await deleteGoogleDocByUrl(referenceDocURL, globalSettings.googleAccessToken ?? '');
         if (!res.success) {
-            console.log("Error deleting doc", res.error);
             return;
         }
 

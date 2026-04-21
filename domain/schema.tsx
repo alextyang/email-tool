@@ -1,6 +1,6 @@
-
-import { MessageType } from "@/app/context/modal-context";
+import React from "react";
 import { IconBrandTelegram, IconCalendarCheck, IconEdit, IconFileText, IconMailCheck, IconMessageQuestion } from "@tabler/icons-react";
+import type { EmailSettingValue, EmailSettings, Settings, SettingDict } from "../config/types";
 import moment from "moment-timezone";
 import { initializeSettings } from "./values/parseSettings";
 import { Values } from "./values/valueCollection";
@@ -17,7 +17,41 @@ export type GlobalSettings = {
 
 }
 
-export type ShowMessage = (messageType: MessageType, options: any) => void;
+export type DeleteWhileUploadedMessageOptions = {
+    templateId?: string;
+    campaignId?: string;
+    deleteEmail: () => void;
+};
+
+export type ResetWhileUploadedMessageOptions = {
+    templateId?: string;
+    campaignId?: string;
+    resetEmail: () => void;
+};
+
+export type EditWhileUploadedMessageOptions = {
+    templateId?: string;
+    campaignId?: string;
+    onConfirm: () => void;
+};
+
+export type ActiveCampaignLoginMessageOptions = {
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+};
+
+export type GoogleDriveLoginMessageOptions = Record<string, never>;
+
+export type MessageOptionsMap = {
+    'Deleting While Uploaded': DeleteWhileUploadedMessageOptions;
+    'Resetting While Uploaded': ResetWhileUploadedMessageOptions;
+    'Editing While Uploaded': EditWhileUploadedMessageOptions;
+    'Google Drive Login': GoogleDriveLoginMessageOptions;
+    'Active Campaign Login': ActiveCampaignLoginMessageOptions;
+};
+
+export type MessageType = keyof MessageOptionsMap;
+
+export type ShowMessage = <T extends MessageType>(messageType: T, options: MessageOptionsMap[T]) => void;
 
 export type EditorState = {
     email?: Email;
@@ -103,19 +137,16 @@ export const STATUS_MESSAGES = {
     Sent: 'Sent',
 };
 export const STATUS_COLORS = {
-    Editing: [(<IconEdit size={18} strokeWidth={2.5} color='#e8580c' />), 'yellow.3', '#e8580c'],
-    Uploaded: [(<IconFileText size={18} strokeWidth={2.5} color='#1864ab' />), 'blue.1', '#1864ab'],
-    Review: [<IconMessageQuestion size={18} strokeWidth={2.5} color='#862e9c' />, 'violet.1', '#862e9c'],
-    Ready: [<IconBrandTelegram size={18} strokeWidth={2.5} color='#1864ab' />, 'blue.1', '#1864ab'],
-    Scheduled: [<IconCalendarCheck size={18} strokeWidth={2.5} color='#2b8a3e' />, 'green.2', '#2b8a3e'],
-    Sent: [<IconMailCheck size={18} strokeWidth={2.5} color='#2b8a3e' />, 'green.2', '#2b8a3e'],
+    Editing: [<IconEdit key="editing" size={18} strokeWidth={2.5} color='#e8580c' />, 'yellow.3', '#e8580c'],
+    Uploaded: [<IconFileText key="uploaded" size={18} strokeWidth={2.5} color='#1864ab' />, 'blue.1', '#1864ab'],
+    Review: [<IconMessageQuestion key="review" size={18} strokeWidth={2.5} color='#862e9c' />, 'violet.1', '#862e9c'],
+    Ready: [<IconBrandTelegram key="ready" size={18} strokeWidth={2.5} color='#1864ab' />, 'blue.1', '#1864ab'],
+    Scheduled: [<IconCalendarCheck key="scheduled" size={18} strokeWidth={2.5} color='#2b8a3e' />, 'green.2', '#2b8a3e'],
+    Sent: [<IconMailCheck key="sent" size={18} strokeWidth={2.5} color='#2b8a3e' />, 'green.2', '#2b8a3e'],
 };
 
 
 
 
 
-export type Settings<T> = {
-    [identifier: string]: Settings<T> | SettingDict<T>;
-}
-export type SettingDict<T> = { [key: string]: T };
+export type { Settings, SettingDict, EmailSettingValue, EmailSettings };

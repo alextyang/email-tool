@@ -1,5 +1,4 @@
-import { Settings } from "@/domain/schema";
-import { ValuePart } from "@/domain/values/valueCollection";
+import { EmailSettings } from "@/config/types";
 import {
   BEFORE_WEEK,
   CERTIFICATE,
@@ -13,7 +12,7 @@ import {
 
 const hide = true;
 
-export const RESEARCH: Settings<ValuePart<any>> = {
+export const RESEARCH: EmailSettings = {
   "Program:Research": {
     settings: {
       // PROGRAM

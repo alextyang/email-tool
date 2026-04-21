@@ -10,7 +10,7 @@ import { RemoteStep, StateContent } from "../../step-template";
 
 export function CreateCampaign({ shouldAutoStart }: { shouldAutoStart: boolean }) {
     const [editorState, setEditorState] = useContext(EditorContext);
-    const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
+    const [globalSettings] = useContext(GlobalSettingsContext);
 
 
     const stateContent: StateContent = {
@@ -101,7 +101,6 @@ export function CreateCampaign({ shouldAutoStart }: { shouldAutoStart: boolean }
         const postCampaignResponse = await createEmptyCampaign({
             name: emailName,
         }); // Create an empty campaign object
-        console.log("Created empty campaign", postCampaignResponse);
         const campaignId = postCampaignResponse['id'];
 
         const messageResponse = await createCampaignMessage(campaignId, {
@@ -112,31 +111,25 @@ export function CreateCampaign({ shouldAutoStart }: { shouldAutoStart: boolean }
             fromName,
             editorVersion: 3,
         }, globalSettings.activeCampaignToken ?? '');
-        console.log("Created campaign message", messageResponse);
 
         const upgradedMessageResponse = await editMessage(messageResponse['id'], { editorVersion: "3", }, globalSettings.activeCampaignToken ?? '');
         const messageId = upgradedMessageResponse['id'];
-        console.log("Upgraded message", upgradedMessageResponse);
 
-        const res = await populateCampaign(campaignId + '', messageId + '', templateId ?? '', globalSettings.activeCampaignToken ?? '');
-        console.log("Populated campaign message", res);
+        await populateCampaign(campaignId + '', messageId + '', templateId ?? '', globalSettings.activeCampaignToken ?? '');
 
-        const targetedCampaignResponse = await editCampaignInternal(campaignId, {
+        await editCampaignInternal(campaignId, {
             listIds: [listId],
             segmentId,
         }, globalSettings.activeCampaignToken ?? '');
-        console.log("Filled in campaign", targetedCampaignResponse);
 
-        const scheduledCampaignResponse = await editCampaignInternal(campaignId, {
+        await editCampaignInternal(campaignId, {
             scheduledDate,
             predictiveSendEnabled: false
         }, globalSettings.activeCampaignToken ?? '');
-        console.log("Filled in campaign", scheduledCampaignResponse);
 
-        const usedTemplate = await getTemplate(templateId ?? '');
+        await getTemplate(templateId ?? '');
         const finalMessage = await getMessage(messageId);
         const finalCampaign = await getCampaign(campaignId);
-        console.log("Final result: ", { usedTemplate, finalMessage, finalCampaign });
 
         setEditorState((prev) => ({
             ...prev,
@@ -154,9 +147,7 @@ export function CreateCampaign({ shouldAutoStart }: { shouldAutoStart: boolean }
         const campaignId = editorState.email?.campaignId;
         if (!campaignId) return;
 
-        console.log("Deleting campaign", campaignId);
-        const res = await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '');
-        console.log("Deleted campaign", res);
+        await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '');
 
         setEditorState((prev) => ({
             ...prev,

@@ -11,13 +11,11 @@ import { useContext, useState } from "react";
 
 
 export function EmailMenu({ editorState, target, loader }: { editorState?: EditorState, target?: React.ReactNode, loader?: React.ReactNode }) {
-    const [emailStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
-    const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
+    const [, , deleteEmail, editEmail] = useContext(SavedEmailsContext);
+    const [globalSettings] = useContext(GlobalSettingsContext);
     const showMessage = useContext(MessageContext);
 
     const [isLoading, setIsLoading] = useState(false);
-
-    const values = editorState?.email?.values;
 
     const id = editorState?.email?.airtableId ?? editorState?.email?.values?.resolveValue('Email ID', true);
     const templateId = editorState?.email?.templateId;
@@ -37,7 +35,6 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
     const handleToggleMarkDone = async () => {
         setIsLoading(true);
 
-        console.log('Marking email as done:', editorState);
         if (editorState?.email?.isSentOrScheduled === 'skipped' && editorState?.email?.templateId === 'skipped' && !editorState.email?.templateHTML)
             return handleDelete(true);
 
@@ -56,8 +53,6 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
             }
         }
 
-        console.log('Marking email as done:', newState);
-
         if (newState.email?.isSentOrScheduled !== undefined)
             await markEmailDone(editorState);
         else
@@ -67,7 +62,7 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
         setIsLoading(false);
     }
 
-    const handleDeleteTemplate = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const handleDeleteTemplate = async () => {
         setIsLoading(true);
         const response = await deleteTemplate(templateId as string);
 
@@ -86,7 +81,7 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
         setIsLoading(false);
     }
 
-    const handleDeleteCampaign = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const handleDeleteCampaign = async () => {
         setIsLoading(true);
         const response = await deleteCampaign(campaignId as string, globalSettings.activeCampaignToken ?? '');
 

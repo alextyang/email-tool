@@ -12,78 +12,104 @@ import { IconArrowBackUp, IconCheck, IconExternalLink, IconMessage, IconMessageC
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RemoteStep, StateContent } from "../step-template";
 
+type SendReviewProps = {
+    shouldAutoStart?: boolean;
+    parentShouldAutoStart?: boolean;
+};
 
-export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: boolean }) {
-
+export function SendReview({ shouldAutoStart, parentShouldAutoStart }: SendReviewProps) {
     const pollInterval = useRef<NodeJS.Timeout | null>(null);
 
     const [editorState, setEditorState] = useContext(EditorContext);
-    const [emailStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
+    const [emailStates, , , editEmail] = useContext(SavedEmailsContext);
 
-    const [reviewer, setReviewer] = useState<number | null>(null);
-    if (reviewer === null)
-        setReviewer(getNextReviewer());
+    const resolvedShouldAutoStart = shouldAutoStart ?? parentShouldAutoStart ?? false;
 
-    const [finalReviewer, setFinalReviewer] = useState<number | null>();
-    if (finalReviewer === null && reviewer !== null)
-        setFinalReviewer(getNextFinalReviewer(reviewer))
+    const email = editorState.email;
+    const values = email?.values;
+    const sendType = values?.getCurrentValue("Send Type");
+    const usesPostmarkTool = email?.usesPostmarkTool ?? false;
+    const isVariation = values?.getCurrentValue("Is Variation") === "Is Variation";
+    const isExcludedFromQaReview = values?.getCurrentValue("Is Excluded From QA Review") === "Is Excluded From QA Review";
+    const shouldSkipReview = isVariation || isExcludedFromQaReview;
 
+    const [reviewer, setReviewer] = useState<number | null>(() => getNextReviewer());
+    const [finalReviewer, setFinalReviewer] = useState<number | null>(null);
     const [user, setUser] = useState<number>(getSelf());
-
-    const [priority, setPriority] = useState<number | null>(null);
-    if (priority === null && editorState.email?.values)
-        setPriority(calculatePriority(editorState.email));
-
+    const [priority, setPriority] = useState<number | null>(() => values ? calculatePriority(email) : null);
     const [isPostPending, setIsPostPending] = useState(false);
-    const [hasPosted, setHasPosted] = useState(editorState.email?.hasPostedReview ?? false);
-    const [shouldAutoStart, setShouldAutoStart] = useState(parentShouldAutoStart);
-
-
-    const sendButton = useRef<HTMLButtonElement>(null);
+    const [hasPosted, setHasPosted] = useState(email?.hasPostedReview ?? false);
 
     const slackEmailId = useMemo(() => {
-        return editorState.email?.values?.resolveValue('Sent QA Email ID', true) ?? editorState.email?.values?.resolveValue('QA Email ID', true) ?? '';
-    }, [editorState.email?.values]);
+        return values?.resolveValue("Sent QA Email ID", true) ?? values?.resolveValue("QA Email ID", true) ?? "";
+    }, [values]);
+    const isPreApproved = isPreApprovedTemplate(email?.template, emailStates);
+    const reviewTicketSubtitle = `Create Slack review ticket for '${slackEmailId}'.`;
+    const pendingSubtitle = `Polling for ticket '${slackEmailId}'.`;
+    const lastReviewerLabel = MARKETING_REVIEWERS[getLastReviewer()];
+    const reviewInstruction = `Add screenshots and switch Review to '${isPreApproved ? "Pre-Approved" : ""} Template Email Review' to post the review ticket. Then mark sent.`;
 
-    const isPreApproved = isPreApprovedTemplate(editorState.email?.template, emailStates);
+    const updateEmailState = (patch: Partial<NonNullable<typeof email>>) => {
+        setEditorState((prev) => ({
+            ...prev,
+            email: {
+                ...prev.email,
+                ...patch,
+            },
+        }));
+    };
+
+    const clearPollInterval = () => {
+        if (pollInterval.current) {
+            clearInterval(pollInterval.current);
+            pollInterval.current = null;
+        }
+    };
+
+    useEffect(() => {
+        if (priority === null && values) {
+            setPriority(calculatePriority(email));
+        }
+    }, [email, priority, values]);
+
+    useEffect(() => {
+        if (finalReviewer === null && reviewer !== null) {
+            setFinalReviewer(getNextFinalReviewer(reviewer));
+        }
+    }, [finalReviewer, reviewer]);
+
+    useEffect(() => clearPollInterval, []);
 
     const handleCreateTicket = async () => {
-        if (isPostPending) return;
+        if (isPostPending) {
+            return;
+        }
+
         setIsPostPending(true);
 
         const priorityFlag = PRIORITY_FLAGS[priority ?? 0] ?? PRIORITY_FLAGS[0];
         const userId = MARKETING_REVIEWER_IDS[reviewer ?? 0] ?? MARKETING_REVIEWER_IDS[0];
         const finalUserId = FINAL_REVIEWER_IDS[finalReviewer ?? 0] ?? FINAL_REVIEWER_IDS[0];
-        const notionUrl = editorState.email?.notionURL ?? '';
-        const slackEmailId = editorState.email?.values?.resolveValue('QA Email ID', true) ?? '';
-        const uuid = editorState.email?.uuid ?? '';
-        let subject = editorState.email?.values?.resolveValue('Test Subject', true) ?? '';
-        let usingPostmarkScheduler = 'No';
-        let screenshotUrl = '';
+        const notionUrl = email?.notionURL ?? "";
+        const qaEmailId = values?.resolveValue("QA Email ID", true) ?? "";
+        const uuid = email?.uuid ?? "";
+        const subject = values?.resolveValue("Test Subject", true) ?? "";
+        let usingPostmarkScheduler = "No";
+        let screenshotUrl = "";
 
-        const sendType = editorState.email?.values?.getCurrentValue('Send Type');
-        // if (sendType === 'POSTMARK') {
-        //     usingPostmarkScheduler = 'Yes';
-        //     const scheduledItem = await getPostmarkScheduledEmail(uuid);
-        //     if (scheduledItem) {
-        //         subject = `\n\n📣  Subject\n${scheduledItem.fields['Subject']}\n\n📆  Scheduled For\n${moment(scheduledItem.fields['Schedule Date']).format('dddd, MMM DD  [at]  hh:mm A')}\n\n\n📧  Template Name\n${scheduledItem.fields['Template']}\n\n👥  Automation Name\n${scheduledItem.fields['Automation']}\n\n🔖  Email Tag\n${scheduledItem.fields['Email Tag']}\n\n`;
-        //         subject = 'https://airtable.com/app1KqzidZW6oePcC/shr0wUGrfFuf7mWn7/tblb7LRhKpSB1YGYH/viwHqcQZ0NdT2Oi8K/' + editorState.email?.postmarkToolId + '?blocks=hide';
-        //     }
-        // }
-
-        if (sendType === 'POSTMARK') {
-            usingPostmarkScheduler = 'Yes';
-            const scheduledItem = await getScreenshotOfPostmarkScheduledEmail(editorState.email?.postmarkToolId);
+        if (sendType === "POSTMARK") {
+            usingPostmarkScheduler = "Yes";
+            const scheduledItem = await getScreenshotOfPostmarkScheduledEmail(email?.postmarkToolId);
             if (scheduledItem) {
                 screenshotUrl = scheduledItem;
             }
         }
 
-        const res = await createTicketInSlack(
+        await createTicketInSlack(
             notionUrl,
-            editorState.email?.referenceDocURL ?? '',
+            email?.referenceDocURL ?? "",
             subject,
-            slackEmailId,
+            qaEmailId,
             userId,
             finalUserId,
             priorityFlag,
@@ -92,49 +118,38 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
             screenshotUrl
         );
 
-        console.log("Created ticket in slack", res);
-        editorState.email?.values?.setValue('Sent QA Email ID', slackEmailId);
+        values?.setValue("Sent QA Email ID", { value: qaEmailId, source: "user" });
         logReviewer(reviewer ?? 0);
         logFinalReviewer(finalReviewer ?? 0);
         logSelf(user);
 
-        const notionId = editorState.email?.notionId;
-        const referenceDocURL = editorState.email?.referenceDocURL ?? '';
-        const updateRes = updateNotionCard(notionId ?? '', referenceDocURL, false, isPreApproved, true);
-        console.log("Updated Notion status to started", updateRes);
+        const notionId = email?.notionId;
+        const referenceDocURL = email?.referenceDocURL ?? "";
+        updateNotionCard(notionId ?? '', referenceDocURL, false, isPreApproved, true);
 
         setHasPosted(true);
 
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                hasPostedReview: true,
-                hasSentReview: false,
-
-                values: new Values(editorState.email?.values?.initialValues ?? []),
-            }
-        }));
-
+        updateEmailState({
+            hasPostedReview: true,
+            hasSentReview: false,
+            values: new Values(values?.initialValues ?? []),
+        });
         setIsPostPending(false);
-
-    }
+    };
 
     const handleDeleteTicket = async (forceRefresh: boolean = false) => {
-        if (isPostPending) return;
+        if (isPostPending) {
+            return;
+        }
+
         setIsPostPending(true);
-        const res = await deleteEmailInSlack(editorState.email?.uuid ?? '');
-        console.log("Deleted email in slack", res);
+        await deleteEmailInSlack(email?.uuid ?? "");
 
         setHasPosted(false);
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                hasPostedReview: false,
-                hasSentReview: false,
-            }
-        }));
+        updateEmailState({
+            hasPostedReview: false,
+            hasSentReview: false,
+        });
         setIsPostPending(false);
 
         if (forceRefresh) {
@@ -142,12 +157,11 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
                 window.location.reload();
             }, 2500);
         }
-    }
+    };
 
     const checkIfApproved = async (): Promise<boolean> => {
-        console.log('Refreshing reviews...', emailStates);
         const newSaves = await markReviewedEmails(emailStates);
-        const saveMatch = newSaves?.find((s) => s === editorState.email?.name);
+        const saveMatch = newSaves?.find((s) => s === email?.name);
 
         let fullSave = await loadState(saveMatch ?? '');
         if (fullSave) {
@@ -162,80 +176,69 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
         }
 
         return !!saveMatch;
-    }
+    };
 
-    const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
-        const uuid = editorState.email?.uuid ?? '';
+    const tryAction = async (): Promise<boolean | void> => {
+        const uuid = email?.uuid ?? "";
 
-        if (editorState.email?.values?.getCurrentValue('Send Type') === 'POSTMARK' && !editorState.email?.hasSentReview) {
-            const autoPost = await postPostmarkScheduledEmailInSlack(uuid);
-            console.log("Posted postmark scheduled email in slack", autoPost);
+        if (sendType === "POSTMARK" && !email?.hasSentReview) {
+            await postPostmarkScheduledEmailInSlack(uuid);
         }
 
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                hasPostedReview: true,
-                hasSentReview: true,
-            }
-        }));
-
-        if (pollInterval.current)
-            clearInterval(pollInterval.current);
+        updateEmailState({
+            hasPostedReview: true,
+            hasSentReview: true,
+        });
+        clearPollInterval();
 
         return await new Promise((resolve) => {
-            if (pollInterval.current)
-                clearInterval(pollInterval.current);
-
             pollInterval.current = setInterval(async () => {
                 const saveMatch = await checkIfApproved();
 
-                if (saveMatch)
+                if (saveMatch) {
+                    clearPollInterval();
                     resolve(true);
+                }
             }, REVIEW_ACTIVE_REFRESH_INTERVAL)
         });
-    }
+    };
 
     const handleSkipReview = () => {
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                hasPostedReview: true,
-                hasSentReview: true,
-                isReviewed: true,
-            }
-        }));
-    }
+        updateEmailState({
+            hasPostedReview: true,
+            hasSentReview: true,
+            isReviewed: true,
+        });
+    };
 
-    useEffect(() => { }, [editorState.email?.hasSentReview, editorState.email?.isReviewed]);
+    const reviewTicketIcon = <ThemeIcon w={50} h={50} color="blue.5"><IconMessageSearch size={30} strokeWidth={2.5} /></ThemeIcon>;
+    const waitingIcon = <ThemeIcon w={50} h={50} color="gray.2"><IconMessageSearch size={30} strokeWidth={2.5} /></ThemeIcon>;
+    const manualActionButton = !hasPosted ? (
+        <Button variant="light" color="gray.6" h={40} disabled={isPostPending} loading={isPostPending}>Already has Ticket</Button>
+    ) : sendType === "POSTMARK" ? (
+        <Button variant="outline" color="blue.5" h={40} rightSection={<IconMessage />}>Send</Button>
+    ) : (
+        <Button variant="outline" color="blue.5" h={40} leftSection={<IconCheck />}>Mark Sent</Button>
+    );
 
     const stateContent: StateContent = {
         waiting: {
-            icon: <ThemeIcon w={50} h={50} color="gray.2"><IconMessageSearch size={30} strokeWidth={2.5} /></ThemeIcon>,
-            title: 'Create Review Ticket',
-            subtitle: 'Create Slack review ticket for \'' + slackEmailId + '\'.',
+            icon: waitingIcon,
+            title: "Create Review Ticket",
+            subtitle: reviewTicketSubtitle,
             rightContent: '',
         },
         ready: {
-            icon: <ThemeIcon w={50} h={50} color="blue.5"><IconMessageSearch size={30} strokeWidth={2.5} /></ThemeIcon>,
-            title: 'Create Review Ticket',
-            subtitle: 'Create Slack review ticket for \'' + slackEmailId + '\'.',
+            icon: reviewTicketIcon,
+            title: "Create Review Ticket",
+            subtitle: reviewTicketSubtitle,
             rightContent: '',
         },
         manual: {
-            icon: <ThemeIcon w={50} h={50} color="blue.5"><IconMessageSearch size={30} strokeWidth={2.5} /></ThemeIcon>,
-            title: 'Create Review Ticket',
-            subtitle: 'Create Slack review ticket for \'' + slackEmailId + '\'.',
-            rightContent:
-                !hasPosted ?
-                    <Button variant="light" color="gray.6" h={40} disabled={isPostPending} loading={isPostPending} > Already has Ticket</Button> :
-                    (editorState.email?.values?.getCurrentValue('Send Type') === 'POSTMARK' ?
-                        <Button variant="outline" color="blue.5" h={40} ref={sendButton} rightSection={<IconMessage />} >{'Send'}</Button>
-                        : <Button variant="outline" color="blue.5" h={40} leftSection={<IconCheck />} >Mark Sent</Button>
-                    )
-            ,
+            icon: reviewTicketIcon,
+            title: "Create Review Ticket",
+            subtitle: reviewTicketSubtitle,
+            rightContent: manualActionButton,
             expandedContent:
                 <Flex gap={14} direction="column" align="start" justify="space-between" w='100%'>
                     <Flex gap={20} direction="row" p={10} align="start" justify="space-between" w='100%'>
@@ -286,15 +289,15 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
                                         </Flex>
                                     </Flex>
                                     :
-                                    editorState.email?.usesPostmarkTool ?
+                                    usesPostmarkTool ?
                                         '' : (<Flex gap={20} direction="column" align="start" justify="space-between">
-                                            <Text size="xs">Add screenshots and switch Review to '{isPreApproved ? 'Pre-Approved' : ''} Template Email Review' to post the review ticket. Then mark sent.</Text>
+                                            <Text size="xs">{reviewInstruction}</Text>
 
                                             <Box className=" relative w-full mt-2 overflow-hidden rounded-lg" w={200} h={100} >
-                                                <Image src={'./tutorials/upload-screenshots.gif'} />
+                                                <Image src={'./tutorials/upload-screenshots.gif'} alt="Upload screenshots tutorial" />
                                             </Box>
                                             <Box className=" relative w-full mt-2 overflow-hidden rounded-lg" w={200} h={270}>
-                                                <Image src={'./tutorials/send-review.gif'} />
+                                                <Image src={'./tutorials/send-review.gif'} alt="Send review tutorial" />
                                             </Box>
                                         </Flex>)
 
@@ -306,7 +309,7 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
                                     <Button variant="outline" color="blue.5" mt={10} h={40} onClick={handleCreateTicket} disabled={isPostPending} loading={isPostPending}>Create Ticket</Button>
                                 </Flex>
                                 :
-                                editorState.email?.usesPostmarkTool ? ''
+                                usesPostmarkTool ? ''
                                     : (<Flex direction="column" align="end" justify="start" mt={10} mr={-5} gap={20}>
                                         <Anchor href={SLACK_LIST_URL} target="_blank">
                                             <Button variant="outline" color="blue.5" h={40} rightSection={<IconExternalLink />} >
@@ -321,17 +324,17 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
                         }
                     </Flex>
                     <Box px={10}>
-                        {hasPosted && !editorState.email?.usesPostmarkTool ?
-                            <Text size="xs">The last reviewer was {MARKETING_REVIEWERS[getLastReviewer()]}.</Text>
+                        {hasPosted && !usesPostmarkTool ?
+                            <Text size="xs">The last reviewer was {lastReviewerLabel}.</Text>
                             : ''
                         }
                     </Box>
                 </Flex>
         },
         pending: {
-            icon: <ThemeIcon w={50} h={50} color="blue.5"><IconMessageSearch size={30} strokeWidth={2.5} /></ThemeIcon>,
+            icon: reviewTicketIcon,
             title: 'Waiting for Reviews',
-            subtitle: 'Polling for ticket \'' + slackEmailId + '\'.',
+            subtitle: pendingSubtitle,
             rightContent: <Loader variant="bars" color="blue.5" size={30} />,
             expandedContent:
                 <Flex gap={14} direction="column" align="start" justify="space-between" w='100%'>
@@ -375,61 +378,55 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
     };
 
     const isReady = () => {
-        return editorState.email?.templateId !== undefined
-            && editorState.email?.templateId.length > 0
-            && editorState.email?.sentTest !== undefined
+        return email?.templateId !== undefined
+            && email.templateId.length > 0
+            && email.sentTest !== undefined
             && (
-                editorState.email?.sentTest === editorState.email?.templateId
-                || editorState.email?.sentTest === editorState.email?.campaignId
+                email.sentTest === email.templateId
+                || email.sentTest === email.campaignId
             )
-            && editorState.email?.notionURL !== undefined
-            && editorState.email?.notionURL.length > 0
+            && email.notionURL !== undefined
+            && email.notionURL.length > 0
             && (
                 (
-                    editorState.email?.hasPostmarkAction !== undefined
-                    && editorState.email?.hasPostmarkAction === editorState.email?.templateId
-                    && editorState.email?.hasWaitAction !== undefined
-                    && editorState.email?.hasWaitAction === true
+                    email.hasPostmarkAction !== undefined
+                    && email.hasPostmarkAction === email.templateId
+                    && email.hasWaitAction !== undefined
+                    && email.hasWaitAction === true
                 ) || (
-                    editorState.email?.campaignId !== undefined
-                    && editorState.email?.campaignId === editorState.email?.campaignId
+                    email.campaignId !== undefined
+                    && email.campaignId === email.campaignId
                 )
             )
-            && editorState.email?.isDevReviewed !== undefined
-            && editorState.email?.isDevReviewed === true
-    }
+            && email.isDevReviewed !== undefined
+            && email.isDevReviewed === true;
+    };
 
-    const isDone = () => {
-        return editorState.email?.isReviewed !== undefined && editorState.email?.isReviewed === true;
-    }
+    const isDone = () => email?.isReviewed !== undefined && email.isReviewed === true;
 
-    const tryUndo = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
+    const tryUndo = async (): Promise<boolean | void> => {
         await handleDeleteTicket();
 
-        pollInterval.current && clearInterval(pollInterval.current);
+        clearPollInterval();
 
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                hasSentReview: false,
-                isReviewed: false,
-            }
-        }));
+        updateEmailState({
+            hasSentReview: false,
+            isReviewed: false,
+        });
 
         setHasPosted(false);
         setIsPostPending(false);
 
         return true;
-    }
+    };
 
-    if (editorState.email?.values?.getCurrentValue('Is Variation') === 'Is Variation' || editorState.email?.values?.getCurrentValue('Is Excluded From QA Review') === 'Is Excluded From QA Review') {
-        return null; // Skip if this is a variation email or excluded from QA review
+    if (shouldSkipReview) {
+        return null;
     }
 
     return (
         <RemoteStep
-            shouldAutoStart={shouldAutoStart}
+            shouldAutoStart={resolvedShouldAutoStart}
             stateContent={stateContent}
             isReady={isReady}
             isDone={isDone}
@@ -438,5 +435,5 @@ export function SendReview({ parentShouldAutoStart }: { parentShouldAutoStart: b
             allowsUndo={false}
             allowsRedo={true}
         />
-    )
+    );
 }

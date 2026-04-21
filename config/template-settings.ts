@@ -6,7 +6,7 @@ export function parseTemplate(template: string | undefined, values: Values) {
 
     if (values.resolveValue('Global Styles', true))
         template = template.substring(0, template.lastIndexOf('</style>'))
-            + values.resolveValue('Global Styles', true).replaceAll('[', '{').replaceAll(']', '}')
+            + (values.resolveValue('Global Styles', true) ?? '').replaceAll('[', '{').replaceAll(']', '}')
             + template.substring(template.lastIndexOf('</style>'));
 
     return template

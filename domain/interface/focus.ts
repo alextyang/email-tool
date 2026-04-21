@@ -1,32 +1,29 @@
+const INPUT_ID_PREFIX = "input";
+const FOCUS_RETRY_DELAY_MS = 50;
 
-const DEBUG = false;
+function getActiveInputIndex(document: Document): number | undefined {
+    const activeId = document.activeElement?.id;
+    if (!activeId?.startsWith(INPUT_ID_PREFIX)) return undefined;
+
+    const index = Number.parseInt(activeId.slice(INPUT_ID_PREFIX.length), 10);
+    return Number.isNaN(index) ? undefined : index;
+}
+
+function focusByOffset(document: Document, offset: number) {
+    const currentIndex = getActiveInputIndex(document);
+    if (currentIndex === undefined) return;
+
+    const nextId = `${INPUT_ID_PREFIX}${currentIndex + offset}`;
+    const focusTarget = () => document.getElementById(nextId)?.focus();
+
+    focusTarget();
+    setTimeout(focusTarget, FOCUS_RETRY_DELAY_MS);
+}
+
 export function focusOnNext(document: Document) {
-    const id = document.activeElement?.id;
-    const index = id?.substring(5);
-    const next = document.getElementById('input' + (parseInt(index ?? '0') + 1));
-    if (DEBUG) console.log('focusOnNext', id, index, next);
-    if (next)
-        next.focus();
-    else
-        setTimeout(() => {
-            const next = document.getElementById('input' + (parseInt(index ?? '0') + 1));
-            if (next) {
-                next.focus();
-            }
-        }, 50);
+    focusByOffset(document, 1);
 }
 
 export function focusOnPrev(document: Document) {
-    const id = document.activeElement?.id;
-    const index = id?.substring(5);
-    const prev = document.getElementById('input' + (parseInt(index ?? '0') - 1));
-    if (prev)
-        prev.focus();
-    else
-        setTimeout(() => {
-            const prev = document.getElementById('input' + (parseInt(index ?? '0') - 1));
-            if (prev) {
-                prev.focus();
-            }
-        }, 50);
+    focusByOffset(document, -1);
 }

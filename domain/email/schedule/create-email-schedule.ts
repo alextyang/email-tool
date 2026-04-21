@@ -17,7 +17,9 @@ export function createEmailsFromSession(session: Session, schedule: Settings<str
     sessionValues.addDict(session, 'schedule');
 
     Object.keys(schedule).forEach((key) => {
-        let [keyName, keyValue] = key.split(':');
+        const [scheduleKeyName, scheduleKeyValue] = key.split(':');
+        const keyName = scheduleKeyName;
+        let keyValue = scheduleKeyValue;
         if (keyName.startsWith('Is'))
             keyValue = keyName;
 
@@ -47,7 +49,7 @@ export function createEmailsFromSession(session: Session, schedule: Settings<str
         }
     });
 
-    let filteredEmails: { [emailType: string]: Email } = {};
+    const filteredEmails: { [emailType: string]: Email } = {};
     Object.keys(emails).forEach((key) => {
         if (!ignoredEmails.includes(key)) {
             filteredEmails[key] = emails[key];

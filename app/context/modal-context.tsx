@@ -5,196 +5,314 @@
 
 import { GlobalSettingsContext, MessageContext } from "@/domain/context";
 import { deleteCampaign, deleteTemplate } from "@/domain/integrations/active-campaign/api";
-import { ShowMessage } from "@/domain/schema";
+import {
+    ActiveCampaignLoginMessageOptions,
+    DeleteWhileUploadedMessageOptions,
+    EditWhileUploadedMessageOptions,
+    MessageOptionsMap,
+    MessageType,
+    ResetWhileUploadedMessageOptions,
+    ShowMessage,
+} from "@/domain/schema";
 import { Anchor, Box, Button, Flex, Loader, Modal, Text, TextInput } from "@mantine/core";
 import { IconBrandGoogleDrive, IconExternalLink } from "@tabler/icons-react";
-import { ChangeEvent, JSX, useContext, useState } from "react";
+import { ChangeEvent, ReactNode, useContext, useState } from "react";
 
-export type MessageType = 'Deleting While Uploaded' | 'Resetting While Uploaded' | 'Editing While Uploaded' | 'Google Drive Login' | 'Active Campaign Login';
-type Message = { title: string, body: JSX.Element, onClose?: () => void };
+type Message = { title: string, body: ReactNode, onClose?: () => void };
+type UploadedEntityOptions = {
+    templateId?: string;
+    campaignId?: string;
+};
+type UploadedMessageMode = "delete" | "reset" | "edit";
+type UploadedMessageAction = {
+    cancelLabel: string;
+    secondaryLabel: string;
+    primaryLabel: string;
+    body: ReactNode;
+    primaryColor?: string;
+    secondaryColor?: string;
+};
+
+const buildUploadedEntityLabel = ({ templateId, campaignId }: UploadedEntityOptions) => {
+    const parts = [templateId ? "Template" : "", campaignId ? "Campaign" : ""].filter(Boolean);
+
+    return {
+        summary: parts.join(" & "),
+        nounPhrase: parts.join(" and "),
+        managementArea: [templateId ? "Campaign Templates" : "", campaignId ? "Campaigns" : ""].filter(Boolean).join(" and "),
+    };
+};
+
+function UploadedMessageLayout({
+    body,
+    cancelLabel,
+    secondaryLabel,
+    primaryLabel,
+    onCancel,
+    onSecondary,
+    onPrimary,
+    primaryColor = "red",
+    secondaryColor = "red",
+}: {
+    body: ReactNode;
+    cancelLabel: string;
+    secondaryLabel: string;
+    primaryLabel: string;
+    onCancel: () => void;
+    onSecondary: () => void;
+    onPrimary: () => void;
+    primaryColor?: string;
+    secondaryColor?: string;
+}) {
+    return (
+        <Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
+            <Text c="black">{body}</Text>
+            <Flex justify="start" align="center" className="w-full" gap={20}>
+                <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={onCancel}>
+                    {cancelLabel}
+                </Button>
+                <Button variant="outline" color={secondaryColor} className="ml-auto min-h-10 max-w-48" onClick={onSecondary}>
+                    {secondaryLabel}
+                </Button>
+                <Button variant="filled" color={primaryColor} className="min-h-10 max-w-48" onClick={onPrimary}>
+                    {primaryLabel}
+                </Button>
+            </Flex>
+        </Flex>
+    );
+}
+
+function ActiveCampaignLoginBody({
+    defaultToken,
+    onChange,
+    onCancel,
+    onSubmit,
+}: {
+    defaultToken?: string;
+    onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+    onCancel: () => void;
+    onSubmit: () => void;
+}) {
+    return (
+        <Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
+            <Text c="black">
+                <b>To take actions on your behalf, this program needs an Active Campaign OAuth token.</b> Active Campaign does not provide a way to generate a token, so you need to login to your Active Campaign account, and copy the <i>ac</i> token from <i>Session Storage</i>.
+            </Text>
+            <Box className="relative overflow-hidden rounded-md shadow-lg" w={700} h={400} mt={-20}>
+                <video src="./tutorials/ac-token.mp4" autoPlay muted className=" absolute -top-0.5 -left-0.5 w-[705px] max-w-none h-[405px] "></video>
+            </Box>
+            <TextInput onChange={onChange} label={"Token"} w="100%" defaultValue={defaultToken} />
+            <Flex justify="start" align="center" className="w-full" gap={20}>
+                <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={onCancel}>
+                    Cancel
+                </Button>
+                <Anchor
+                    ml="auto"
+                    href="https://centercentre.activehosted.com/admin/index.php?error_mesg=timeout&redir=aHR0cHM6Ly9jZW50ZXJjZW50cmUuYWN0aXZlaG9zdGVkLmNvbS9hcHAvb3ZlcnZpZXc_"
+                    target="_blank"
+                >
+                    <Button variant="outline" color="blue" className="min-h-10" rightSection={<IconExternalLink size={24} />}>
+                        Open Active Campaign
+                    </Button>
+                </Anchor>
+                <Button variant="filled" color="blue" className="min-h-10 max-w-48" onClick={onSubmit}>
+                    Submit
+                </Button>
+            </Flex>
+        </Flex>
+    );
+}
+
+function GoogleDriveLoginBody({
+    onCancel,
+    onLogin,
+}: {
+    onCancel: () => void;
+    onLogin: () => void;
+}) {
+    return (
+        <Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
+            <Text c="black">
+                <b>To create reference documents in Google Drive, you need to authenticate to your Google account.</b> Please click the button below to authenticate.
+            </Text>
+            <Flex justify="start" align="center" className="w-full" gap={20}>
+                <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={onCancel}>
+                    Cancel
+                </Button>
+                <Anchor ml="auto" onClick={onLogin}>
+                    <Button variant="outline" color="blue" className="min-h-10 max-w-48" leftSection={<IconBrandGoogleDrive size={24} />}>
+                        Click to login
+                    </Button>
+                </Anchor>
+            </Flex>
+        </Flex>
+    );
+}
 
 export function MessageContextProvider({ children }: { children: React.ReactNode }) {
-    // const [editorState, setEditorState] = useContext(EditorContext);
     const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
     const [message, setMessage] = useState<Message | null>(null);
     const [processing, setProcessing] = useState(false);
+    const activeCampaignToken = globalSettings.activeCampaignToken ?? "";
 
-    const deletingWhileUploaded = (options: any) => {
-        const templateId = options.templateId;
-        const campaignId = options.campaignId;
-        const deleteEmail = options.deleteEmail;
+    const handleClose = () => {
+        setMessage(null);
+        if (message?.onClose)
+            message.onClose();
+    };
 
-        return {
-            title: `Remove before deleting ${templateId ? 'Template' : ''} ${templateId && campaignId ? '&' : ''} ${campaignId ? 'Campaign' : ''} from Active Campaign?`,
-            body:
-                (<Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
-                    <Text c="black">
-                        <b>This email has been uploaded to Active Campaign as a {templateId ? 'Template' : ''}{templateId && campaignId ? ' and ' : ''}{campaignId ? 'Campaign' : ''}.</b> If you remove this email from the editor, it will be removed from the editor but not from Active Campaign. You will still be able to delete the old email in Active Campaign by going to the {templateId ? 'Campaign Templates' : ''} {templateId && campaignId ? 'and' : ''} {campaignId ? 'Campaigns' : ''} page.
-                    </Text>
-                    <Flex justify="start" align="center" className="w-full" gap={20}>
-                        <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={() => {
-                            handleClose();
-                        }}>Cancel</Button>
-                        <Button variant="outline" color="red" className="ml-auto min-h-10 max-w-48" onClick={() => {
-                            deleteEmail();
-                            handleClose();
-                        }}>Just Remove Email</Button>
-                        <Button variant="filled" color="red" className="min-h-10 max-w-48" onClick={async () => {
-                            setProcessing(true);
-                            let result = true;
+    const deleteUploadedEntities = async ({ templateId, campaignId }: UploadedEntityOptions) => {
+        let result = true;
 
-                            if (templateId)
-                                result = result && await deleteTemplate(templateId);
-                            if (campaignId)
-                                result = result && await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '');
+        if (templateId) {
+            result = result && await deleteTemplate(templateId);
+        }
 
-                            if (result)
-                                deleteEmail();
+        if (campaignId) {
+            result = result && await deleteCampaign(campaignId, activeCampaignToken);
+        }
 
-                            handleClose();
-                            setProcessing(false);
-                        }}>Delete All</Button>
-                    </Flex>
-                </Flex>),
-        };
-    }
+        return result;
+    };
 
-    const resettingWhileUploaded = (options: any) => {
-        const templateId = options.templateId;
-        const campaignId = options.campaignId;
-        const resetEmail = options.resetEmail;
+    const runProcessedAction = async (action: () => Promise<void>) => {
+        setProcessing(true);
+        try {
+            await action();
+            handleClose();
+        } finally {
+            setProcessing(false);
+        }
+    };
 
-        return {
-            title: `Remove before resetting ${templateId ? 'Template' : ''} ${templateId && campaignId ? '&' : ''} ${campaignId ? 'Campaign' : ''} from Active Campaign?`,
-            body:
-                (<Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
-                    <Text c="black">
-                        <b>This email has been uploaded to Active Campaign as a {templateId ? 'Template' : ''}{templateId && campaignId ? ' and ' : ''}{campaignId ? 'Campaign' : ''}.</b> If you reset this email in the editor, it will be unlinked from the existing {templateId ? 'Template' : ''}{templateId && campaignId ? ' and ' : ''}{campaignId ? 'Campaign' : ''}. You will still be able to delete the old email in Active Campaign by going to the {templateId ? 'Campaign Templates' : ''} {templateId && campaignId ? 'and' : ''} {campaignId ? 'Campaigns' : ''} page.
-                    </Text>
-                    <Flex justify="start" align="center" className="w-full" gap={20}>
-                        <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={() => {
-                            handleClose();
-                        }}>Cancel</Button>
-                        <Button variant="outline" color="red" className="ml-auto min-h-10 max-w-48" onClick={() => {
-                            resetEmail();
-                            handleClose();
-                        }}>Just Remove Email</Button>
-                        <Button variant="filled" color="red" className="min-h-10 max-w-48" onClick={async () => {
-                            setProcessing(true);
-                            let result = true;
+    const buildUploadedMessageAction = (
+        mode: UploadedMessageMode,
+        entities: UploadedEntityOptions,
+    ): UploadedMessageAction => {
+        const { summary, nounPhrase, managementArea } = buildUploadedEntityLabel(entities);
 
-                            if (templateId)
-                                result = result && await deleteTemplate(templateId);
-                            if (campaignId)
-                                result = result && await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '');
+        if (mode === "delete") {
+            return {
+                cancelLabel: "Cancel",
+                secondaryLabel: "Just Remove Email",
+                primaryLabel: "Delete All",
+                body: (
+                    <>
+                        <b>This email has been uploaded to Active Campaign as a {nounPhrase}.</b> If you remove this email from the editor, it will be removed from the editor but not from Active Campaign. You will still be able to delete the old email in Active Campaign by going to the {managementArea} page.
+                    </>
+                ),
+            };
+        }
 
-                            if (result)
-                                resetEmail();
-                            handleClose();
-                            setProcessing(false);
-                        }}>Delete All</Button>
-                    </Flex>
-                </Flex>),
-        };
-    }
-
-    const editingWhileUploaded = (options: any) => {
-        const templateId = options.templateId;
-        const campaignId = options.campaignId;
-        const editEmail = options.onConfirm;
+        if (mode === "reset") {
+            return {
+                cancelLabel: "Cancel",
+                secondaryLabel: "Just Remove Email",
+                primaryLabel: "Delete All",
+                body: (
+                    <>
+                        <b>This email has been uploaded to Active Campaign as a {nounPhrase}.</b> If you reset this email in the editor, it will be unlinked from the existing {nounPhrase}. You will still be able to delete the old email in Active Campaign by going to the {managementArea} page.
+                    </>
+                ),
+            };
+        }
 
         return {
-            title: `Remove ${templateId ? 'Template' : ''} ${templateId && campaignId ? '&' : ''} ${campaignId ? 'Campaign' : ''} from Active Campaign before editing?`,
-            body:
-                (<Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
-                    <Text c="black">
-                        This email has already been uploaded to Active Campaign. <b>Further edits will not be reflected in the {templateId ? 'Template' : ''}{templateId && campaignId ? ' or ' : ''}{campaignId ? 'Campaign' : ''}.</b><br /><br /> If you edit out-of-sync and upload a duplicate, it will be difficult to distinguish.
-                    </Text>
-                    <Flex justify="start" align="center" className="w-full" gap={20}>
-                        <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={() => {
-                            handleClose();
-                        }}>Cancel</Button>
-                        <Button variant="light" color="red" className="ml-auto min-h-10 max-w-48" onClick={() => {
-                            editEmail();
-                            handleClose();
-                        }}>Edit Out-of-Sync</Button>
-                        <Button variant="outline" color="red" className="min-h-10 max-w-48" onClick={async () => {
-                            setProcessing(true);
-                            let result = true;
-
-                            if (templateId)
-                                result = result && await deleteTemplate(templateId);
-                            if (campaignId)
-                                result = result && await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '');
-
-                            if (result)
-                                editEmail();
-                            handleClose();
-                            setProcessing(false);
-                        }}>Delete {templateId ? 'Template' : ''}{templateId && campaignId ? ' and ' : ''}{campaignId ? 'Campaign' : ''}</Button>
-                    </Flex>
-                </Flex>),
+            cancelLabel: "Cancel",
+            secondaryLabel: "Edit Out-of-Sync",
+            primaryLabel: `Delete ${summary.replace(" & ", " and ")}`,
+            primaryColor: "red",
+            secondaryColor: "red",
+            body: (
+                <>
+                    This email has already been uploaded to Active Campaign. <b>Further edits will not be reflected in the {nounPhrase.replace(" and ", " or ")}.</b><br /><br /> If you edit out-of-sync and upload a duplicate, it will be difficult to distinguish.
+                </>
+            ),
         };
-    }
-    const loginToActiveCampaign = (options: any) => {
+    };
 
-        const onChange = options.onChange;
+    const createUploadedMessage = (
+        mode: UploadedMessageMode,
+        options: UploadedEntityOptions,
+        onProceed: () => void,
+    ): Message => {
+        const { summary } = buildUploadedEntityLabel(options);
+        const action = buildUploadedMessageAction(mode, options);
+        const titlePrefix = mode === "delete" ? "Remove before deleting" : mode === "reset" ? "Remove before resetting" : "Remove";
+        const titleSuffix = mode === "edit" ? "from Active Campaign before editing?" : "from Active Campaign?";
+
+        return {
+            title: `${titlePrefix} ${summary}${titleSuffix}`,
+            body: (
+                <UploadedMessageLayout
+                    body={action.body}
+                    cancelLabel={action.cancelLabel}
+                    secondaryLabel={action.secondaryLabel}
+                    primaryLabel={action.primaryLabel}
+                    primaryColor={action.primaryColor}
+                    secondaryColor={action.secondaryColor}
+                    onCancel={handleClose}
+                    onSecondary={() => {
+                        onProceed();
+                        handleClose();
+                    }}
+                    onPrimary={() => {
+                        void runProcessedAction(async () => {
+                            const result = await deleteUploadedEntities(options);
+                            if (result) {
+                                onProceed();
+                            }
+                        });
+                    }}
+                />
+            ),
+        };
+    };
+
+    const deletingWhileUploaded = (options: DeleteWhileUploadedMessageOptions): Message => {
+        return createUploadedMessage("delete", options, options.deleteEmail);
+    };
+
+    const resettingWhileUploaded = (options: ResetWhileUploadedMessageOptions): Message => {
+        return createUploadedMessage("reset", options, options.resetEmail);
+    };
+
+    const editingWhileUploaded = (options: EditWhileUploadedMessageOptions): Message => {
+        return createUploadedMessage("edit", options, options.onConfirm);
+    };
+
+    const loginToActiveCampaign = (options: ActiveCampaignLoginMessageOptions): Message => {
+        const handleCancel = () => {
+            options.onChange({ target: { value: "" } } as ChangeEvent<HTMLInputElement>);
+            handleClose();
+        };
+
         return {
             title: `Authenticate with Active Campaign`,
-            body:
-                (<Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
-                    <Text c="black">
-                        <b>To take actions on your behalf, this program needs an Active Campaign OAuth token.</b> Active Campaign does not provide a way to generate a token, so you need to login to your Active Campaign account, and copy the <i>ac</i> token from <i>Session Storage</i>.
-                    </Text>
-                    <Box className="relative overflow-hidden rounded-md shadow-lg" w={700} h={400} mt={-20} >
-                        <video src="./tutorials/ac-token.mp4" autoPlay muted className=" absolute -top-0.5 -left-0.5 w-[705px] max-w-none h-[405px] "></video>
-                    </Box>
-                    <TextInput onChange={onChange} label={'Token'} w='100%' defaultValue={globalSettings.activeCampaignToken} />
-                    <Flex justify="start" align="center" className="w-full" gap={20}>
-                        <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={() => {
-                            onChange({ target: { value: '' } } as ChangeEvent<HTMLInputElement>);
-                            handleClose();
-                        }}>Cancel</Button>
-                        <Anchor ml='auto' href={`https://centercentre.activehosted.com/admin/index.php?error_mesg=timeout&redir=aHR0cHM6Ly9jZW50ZXJjZW50cmUuYWN0aXZlaG9zdGVkLmNvbS9hcHAvb3ZlcnZpZXc_`} target="_blank" >
-                            <Button variant="outline" color="blue" className="min-h-10" rightSection={<IconExternalLink size={24} />}>
-                                Open Active Campaign
-                            </Button>
-                        </Anchor>
-                        <Button variant="filled" color="blue" className="min-h-10 max-w-48" onClick={() => {
-                            handleClose();
-                        }}>Submit</Button>
-                    </Flex>
-                </Flex >),
+            body: (
+                <ActiveCampaignLoginBody
+                    defaultToken={globalSettings.activeCampaignToken}
+                    onChange={options.onChange}
+                    onCancel={handleCancel}
+                    onSubmit={handleClose}
+                />
+            ),
         };
-    }
+    };
 
-    const loginToGoogle = (options: any) => {
-        console.log('Google Login: ', process.env);
+    const loginToGoogle = (): Message => {
+        const handleLogin = () => {
+            setGlobalSettings((prev) => ({ ...prev, googleAccessToken: undefined, googleRefreshToken: undefined, googleRefreshTime: undefined }));
+            window.location.href = "/api/google/auth-url";
+        };
+
         return {
             title: `Authenticate Google Drive`,
-            body:
-                (<Flex direction="column" align="center" justify="center" gap={30} className="w-full h-full">
-                    <Text c="black">
-                        <b>To create reference documents in Google Drive, you need to authenticate to your Google account.</b> Please click the button below to authenticate.
-                    </Text>
-                    <Flex justify="start" align="center" className="w-full" gap={20}>
-                        <Button variant="light" color="gray" className="min-h-10 max-w-48" onClick={() => {
-                            handleClose();
-                        }}>Cancel</Button>
-                        <Anchor ml='auto' onClick={() => {
-                            setGlobalSettings((prev) => ({ ...prev, googleAccessToken: undefined, googleRefreshToken: undefined, googleRefreshTime: undefined }));
-                            window.location.href = (`https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=${process.env.GOOGLE_CLIENT_ID}&redirect_uri=${process.env.GOOGLE_REDIRECT_URI}&scope=https://www.googleapis.com/auth/drive&access_type=offline&prompt=consent`);
-                        }} >
-                            <Button variant="outline" color="blue" className="min-h-10 max-w-48" leftSection={<IconBrandGoogleDrive size={24} />}>
-                                Click to login
-                            </Button>
-                        </Anchor>
-                    </Flex>
-                </Flex >),
+            body: <GoogleDriveLoginBody onCancel={handleClose} onLogin={handleLogin} />,
         };
-    }
+    };
 
-    const messages: Record<MessageType, (options: any) => Message> = {
+    const messages: { [K in MessageType]: (options: MessageOptionsMap[K]) => Message } = {
         'Deleting While Uploaded': deletingWhileUploaded,
         'Resetting While Uploaded': resettingWhileUploaded,
         'Editing While Uploaded': editingWhileUploaded,
@@ -202,18 +320,15 @@ export function MessageContextProvider({ children }: { children: React.ReactNode
         'Active Campaign Login': loginToActiveCampaign,
     };
 
-    const showMessage: ShowMessage = (messageType: MessageType, options: any) => {
-        console.log('Showing message: ', messageType, options);
-        const message = messages[messageType](options);
+    const getMessage = <T extends MessageType>(messageType: T, options: MessageOptionsMap[T]) => {
+        return messages[messageType](options);
+    };
+
+    const showMessage: ShowMessage = (messageType, options) => {
+        const message = getMessage(messageType, options);
         setProcessing(false);
         setMessage(message);
-    }
-
-    const handleClose = () => {
-        setMessage(null);
-        if (message?.onClose)
-            message.onClose();
-    }
+    };
 
 
     return (
