@@ -10,6 +10,15 @@ import { Variables } from "@/domain/variables/variableCollection";
 
 type LoadEmailState = (id?: string) => Promise<EditorState | undefined>;
 type SaveEditedState = (editedState?: EditorState) => Promise<boolean>;
+type LoadScheduleEmail = (emailId: string) => Promise<string | null | undefined>;
+
+async function hydrateScheduleEmail(email: Email, loadScheduleEmail: LoadScheduleEmail) {
+    const emailId = email.values?.resolveValue("Email ID", true) ?? "";
+    const serializedEmail = await loadScheduleEmail(emailId) ?? "{}";
+    const parsedEmail = JSON.parse(serializedEmail);
+
+    return new Email(parsedEmail?.values, parsedEmail);
+}
 
 function createDraftEditorState(email: Email): EditorState {
     return {
@@ -26,13 +35,14 @@ async function loadOrCreateEditorState(loadEmail: LoadEmailState, email: Email) 
     return await loadEmail(email.values?.resolveValue("Email ID", true) ?? "") ?? createDraftEditorState(email);
 }
 
-export async function startScheduleEmailEntry(email: Email, savedState?: EditorState | null) {
+export async function startScheduleEmailEntry(
+    email: Email,
+    savedState?: EditorState | null,
+    loadScheduleEmail: LoadScheduleEmail = getEmailFromSchedule,
+) {
     if (!savedState) {
         email.values?.setValue("Last Populated", { value: new Date(), source: "remote" });
-
-        const newEmailStr = await getEmailFromSchedule(email.values?.resolveValue("Email ID", true) ?? "") ?? "{}";
-        const parsedEmail = JSON.parse(newEmailStr);
-        const newEmail = new Email(parsedEmail?.values, parsedEmail);
+        const newEmail = await hydrateScheduleEmail(email, loadScheduleEmail);
 
         newEmail.uuid = crypto.randomUUID();
         return { step: 1, email: newEmail } as EditorState;
@@ -46,11 +56,13 @@ export async function startScheduleEmailEntry(email: Email, savedState?: EditorS
         return savedState;
     }
 
-    email.values?.addValue("Collab Notes Link", {
+    const fullEmail = await hydrateScheduleEmail(email, loadScheduleEmail);
+
+    fullEmail.values?.setValue("Collab Notes Link", {
         value: savedState.email.values?.getCurrentValue("Collab Notes Link"),
         source: "user",
     });
-    email.values?.addValue("Collab PDF Link", {
+    fullEmail.values?.setValue("Collab PDF Link", {
         value: savedState.email.values?.getCurrentValue("Collab PDF Link"),
         source: "user",
     });
@@ -60,7 +72,7 @@ export async function startScheduleEmailEntry(email: Email, savedState?: EditorS
         email: {
             ...savedState.email,
             isPreliminary: false,
-            values: email.values,
+            values: fullEmail.values,
         },
     } as EditorState;
 }
