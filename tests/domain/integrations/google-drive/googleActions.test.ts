@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createSiblingGoogleDoc, readGoogleApiError, readGoogleJsonResponse } from "../../../../domain/integrations/google-drive/googleActions";
+import { updateGoogleDocByUrl, readGoogleApiError, readGoogleJsonResponse } from "../../../../domain/integrations/google-drive/googleActions";
 
 test("readGoogleJsonResponse returns typed Google payloads", async () => {
     const response = new Response(
@@ -34,7 +34,7 @@ test("readGoogleApiError prefers the Google error message and falls back cleanly
     assert.equal(await readGoogleApiError(fallbackResponse, "Unknown error"), "Unknown error");
 });
 
-test("createSiblingGoogleDoc blocks remote writes in read-only mode", async (t) => {
+test("updateGoogleDocByUrl blocks remote writes in read-only mode", async (t) => {
     process.env.EMAIL_TOOL_REMOTE_READ_ONLY = "true";
     t.after(() => {
         delete process.env.EMAIL_TOOL_REMOTE_READ_ONLY;
@@ -45,7 +45,7 @@ test("createSiblingGoogleDoc blocks remote writes in read-only mode", async (t) 
     });
     t.mock.method(console, "warn", () => {});
 
-    const result = await createSiblingGoogleDoc("https://docs.google.com/document/d/doc-id/edit", "Copy", [], "token");
+    const result = await updateGoogleDocByUrl("https://docs.google.com/document/d/doc-id/edit", [], "token");
 
     assert.equal(result.success, false);
     assert.match(result.error ?? "", /REMOTE-READ-ONLY/);

@@ -3,6 +3,7 @@
 import { providerFetch } from "../provider-fetch";
 
 import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
+import { isValidHttpUrl } from "@/domain/values/validation";
 
 export async function saveNotesDoc(notesName: string, docUrl: string, recordIds: string[], programTable: string, originalIds: string[], pdfUrl?: string) {
     if (isRemoteReadOnlyMode()) {
@@ -23,8 +24,10 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
             })
         });
 
+        if (!res.ok) return { success: false, error: "The PDF service did not confirm generation." };
         const pdfRes = await res.json();
         pdfUrl = pdfRes.url;
+        if (typeof pdfUrl !== "string" || !isValidHttpUrl(pdfUrl)) return { success: false, error: "The PDF service returned an invalid link." };
     }
 
     for (const recordId of recordIds) {
@@ -47,7 +50,7 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
         if (!updatePDFRes.ok) {
             const error = await updatePDFRes.text();
             console.error('Error updating PDF link:', error);
-            return { success: false, error: 'Failed to update PDF link' };
+            return { success: false, pdfUrl, error: 'Failed to update PDF link' };
         }
     }
 
@@ -72,7 +75,7 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
         if (!updateNotesRes.ok) {
             const error = await updateNotesRes.text();
             console.error('Error updating notes link:', error);
-            return { success: false, error: 'Failed to update notes link' };
+            return { success: false, pdfUrl, error: 'Failed to update notes link' };
         }
     }
 

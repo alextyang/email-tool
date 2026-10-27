@@ -1,5 +1,5 @@
 import { createVariableEdits } from "@/domain/integrations/google-drive/collabNotes";
-import { createSiblingGoogleDoc, getGoogleDocContentByUrl } from "@/domain/integrations/google-drive/googleActions";
+import { copyGoogleDocByUrl, getGoogleDocContentByUrl, updateGoogleDocByUrl } from "@/domain/integrations/google-drive/googleActions";
 import { createGoogleDocLink } from "@/domain/integrations/links";
 import { createNotionCardForEmail } from "@/domain/integrations/notion/cards";
 import { createReferenceDoc } from "@/domain/integrations/google-drive/reference-doc";
@@ -86,7 +86,7 @@ export async function createScheduleEntryNotionCard({
 
     state.email.values = new Values(state.email.values?.initialValues);
 
-    const referenceDocEmail = await createReferenceDoc(state.email, googleAccessToken ?? "");
+    const referenceDocEmail = await createReferenceDoc(state.email, googleAccessToken ?? "", email => editEmail({ ...state, email }));
     if (!referenceDocEmail) {
         throw new Error("Failed to create reference doc for email.");
     }
@@ -102,83 +102,71 @@ export async function createScheduleEntryNotionCard({
         email: newEmail,
     };
 
-    await editEmail(nextState);
+    if (!await editEmail(nextState)) throw new Error("The Notion card was created, but saving its link was not confirmed. Retry saving before continuing.");
     return nextState;
 }
 
 export async function createScheduleEntryCollabNotes({
-    email,
-    loadEmail,
-    editEmail,
-    googleAccessToken,
-}: {
-    email: Email;
-    loadEmail: LoadEmailState;
-    editEmail: SaveEditedState;
-    googleAccessToken?: string;
-}) {
-    const state = await loadOrCreateEditorState(loadEmail, email);
-    const values = new Values(state.email?.values?.initialValues);
-    const sourceDoc = values.resolveValue("Source Collab Notes Doc", true) ?? "";
-
-    if (!sourceDoc || typeof sourceDoc !== "string") {
-        throw new Error("No source doc for collab notes.");
+    email, loadEmail, editEmail, googleAccessToken = "",
+}: { email: Email; loadEmail: LoadEmailState; editEmail: SaveEditedState; googleAccessToken?: string }) {
+    let state = await loadOrCreateEditorState(loadEmail, email);
+    if (!state.email) throw new Error("No notes draft found.");
+    const values = new Values(state.email.values?.initialValues);
+    const checkpoint = async () => {
+        state = { ...state, email: { ...state.email, values: new Values(values.initialValues) } };
+        if (!await editEmail(state)) throw new Error("The document checkpoint could not be saved. No further provider action was taken.");
+    };
+    let url = values.resolveValue("Collab Notes Link", true) ?? "";
+    const source = state.email.notesCopyIntent?.source ?? values.resolveValue("Source Collab Notes Doc", true) ?? "";
+    let content: Awaited<ReturnType<typeof getGoogleDocContentByUrl>> | undefined;
+    if (!url) {
+        if (!source) throw new Error("No source document for collaborative notes.");
+        content = await getGoogleDocContentByUrl(source, googleAccessToken);
+        if (!content.success || !content.content || !content.title) throw new Error(content.error ?? "The source notes could not be loaded.");
+        const resume = Boolean(state.email.notesCopyIntent);
+        const intent = state.email.notesCopyIntent ?? { id: crypto.randomUUID(), source, name: new Variables(content.title).resolveWith(values) };
+        state = { ...state, email: { ...state.email, notesCopyIntent: intent } };
+        await checkpoint();
+        const copied = await copyGoogleDocByUrl(intent.source, intent.name, googleAccessToken, { id: intent.id, resume });
+        if (!copied.success || !copied.newFileId) {
+            if (!copied.unknown) { state.email!.notesCopyIntent = undefined; await checkpoint(); }
+            throw new Error(copied.error ?? "The notes copy is unconfirmed. Inspect Drive before retrying.");
+        }
+        url = createGoogleDocLink(copied.newFileId);
+        values.setValue("Collab Notes Link", { value: url, source: "user" });
+        state.email!.notesEditsApplied = false;
+        await checkpoint(); // Copy ID is durable before edits or PDF publication.
     }
-
-    const contentRes = await getGoogleDocContentByUrl(sourceDoc, googleAccessToken ?? "");
-    if (!contentRes.success || !contentRes.content || !contentRes.title) {
-        throw new Error(contentRes.error ?? "Failed to load collaborative notes source.");
+    if (state.email!.notesEditsApplied === false) {
+        content ??= await getGoogleDocContentByUrl(source, googleAccessToken);
+        if (!content.success || !content.content) throw new Error(content.error ?? "The source notes could not be loaded.");
+        const updated = await updateGoogleDocByUrl(url, createVariableEdits(content, values), googleAccessToken);
+        if (!updated.success) throw new Error(updated.error ?? "Notes update was not confirmed; retry with the same document.");
+        state.email!.notesEditsApplied = true;
+        state.email!.notesCopyIntent = undefined;
+        await checkpoint();
     }
-
-    const requests = createVariableEdits(contentRes, values);
-    const newTitle = String(new Variables(contentRes.title).resolveWith(values));
-    const createRes = await createSiblingGoogleDoc(sourceDoc, newTitle, requests, googleAccessToken ?? "");
-
-    if (!createRes.success || !createRes.newFileId) {
-        throw new Error(createRes.error ?? "Failed to create collaborative notes doc.");
-    }
-
-    const url = createGoogleDocLink(createRes.newFileId);
-    values.setValue("Collab Notes Link", { value: url, source: "user" });
-
     const notesName = values.resolveValue("Collab Notes ID", true) ?? "";
-    let pdfUrl = values.resolveValue("Collab PDF Link", true) ?? "";
+    const pdfUrl = values.resolveValue("Collab PDF Link", true) ?? "";
     let ids = [values.resolveValue("id", true)].filter((value): value is string => value !== undefined);
     let originalIds = [values.resolveValue("Original ID", true)].filter((value): value is string => value !== undefined);
-
     if (values.getCurrentValue("Is Combined Workshop Session") === "Is Combined Workshop Session") {
         ids = [values.getCurrentValue("Lecture ID"), values.getCurrentValue("Coaching ID")].filter((value): value is string => value !== undefined);
         originalIds = [values.getCurrentValue("Original Lecture ID"), values.getCurrentValue("Original Coaching ID")].filter((value): value is string => value !== undefined);
     }
-
     if (values.getCurrentValue("Is Combined Options Session") === "Is Combined Options Session") {
         ids = [values.getCurrentValue("First ID"), values.getCurrentValue("Second ID")].filter((value): value is string => value !== undefined);
         originalIds = [values.getCurrentValue("Original First ID"), values.getCurrentValue("Original Second ID")].filter((value): value is string => value !== undefined);
     }
-
-    const pdfRes = await saveNotesDoc(
-        String(notesName),
-        url,
-        ids,
-        values.resolveValue("Calendar Table ID", true) ?? '',
-        originalIds,
-        String(pdfUrl),
-    );
-
-    if (!pdfRes.success) {
-        throw new Error(pdfRes.error ?? "Failed to save collaborative notes PDF.");
+    const result = await saveNotesDoc(String(notesName), url, ids, values.resolveValue("Calendar Table ID", true) ?? "", originalIds, pdfUrl);
+    if (result.pdfUrl) {
+        values.setValue("Collab PDF Link", { value: result.pdfUrl, source: "user" });
+        await checkpoint();
     }
-
-    pdfUrl = pdfRes.pdfUrl ?? '';
-    values.setValue("Collab PDF Link", { value: pdfUrl, source: "user" });
-
-    const nextState = {
-        ...state,
-        email: { ...state.email, values: new Values(values.initialValues) },
-    };
-
-    await editEmail(nextState);
-    return nextState;
+    if (!result.success) throw new Error(result.error ?? "The notes PDF was not saved.");
+    state.email!.areNotesSaved = true;
+    await checkpoint();
+    return state;
 }
 
 async function getEmailFromSchedule(emailId: string) {

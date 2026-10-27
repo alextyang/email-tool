@@ -1,25 +1,21 @@
 import { EditorContext, GlobalSettingsContext } from "@/domain/context";
-import { createVariableEdits } from "@/domain/integrations/google-drive/collabNotes";
-import { createSiblingGoogleDoc, getGoogleDocContentByUrl } from "@/domain/integrations/google-drive/googleActions";
-import { saveNotesDoc, undoSaveNotesDoc } from "@/domain/integrations/google-drive/notesActions";
-import { createGoogleDocLink } from "@/domain/integrations/links";
+import { createScheduleEntryCollabNotes } from "@/domain/email/schedule/entry-actions";
+import { SavedEmailsContext } from "@/domain/email/save/saveData";
+import { undoSaveNotesDoc } from "@/domain/integrations/google-drive/notesActions";
 import { openPopup } from "@/domain/interface/popup";
-import { isValidHttpUrl } from "@/domain/values/validation";
 import { Values } from "@/domain/values/valueCollection";
-import { Variables } from "@/domain/variables/variableCollection";
 import { ActionIcon, Anchor, Button, Flex, Loader, Text, TextInput, ThemeIcon } from "@mantine/core";
 import { IconExternalLink, IconFileAlert, IconFileText, IconFileTypePdf, IconLink, IconSticker2 } from "@tabler/icons-react";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useMemo, useRef } from "react";
 import { RemoteStep, StateContent } from "../step-template";
 
 export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }: { shouldAutoStart: boolean, hasResolvedRemote: boolean }) {
     const [globalSettings] = useContext(GlobalSettingsContext);
     const [editorState, setEditorState] = useContext(EditorContext);
-    const [needsNotes, setNeedsNotes] = useState<boolean | undefined>(undefined);
-
-    useEffect(() => { }, [shouldAutoStart, hasResolvedRemote]);
-
-    if (editorState.email?.templateHTML && needsNotes === undefined) {
+    const [, , , editEmail] = useContext(SavedEmailsContext);
+    const current = useRef(editorState);
+    current.current = editorState;
+    const needsNotes = useMemo(() => {
         const email = editorState.email;
         if (!email || !email.values) return false;
         const values = email.values;
@@ -27,8 +23,8 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
         const collabPdfLink = values.resolveValue('Collab PDF Link', true);
         const hadPDFLink = Boolean(collabPdfLink && collabPdfLink.length > 0 && values.getValueObj('Collab PDF Link')?.currentSource === 'schedule');
 
-        setNeedsNotes(templateNeedsNotes && !hadPDFLink);
-    }
+        return templateNeedsNotes && !hadPDFLink;
+    }, [editorState.email]);
 
 
     if (!needsNotes) return <></>;
@@ -70,11 +66,11 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
                 </Anchor>,
             expandedContent:
                 <Flex gap={20} direction="column" align="start" justify="space-between" w='100%' p={12}>
-                    <Text size="xs">Either input a source document to duplicate and retry, <br />or input a completed notes document below and continue.</Text>
-                    <TextInput description='Link to Template Doc' value={editorState.email?.values?.resolveValue('Template Collab Notes Doc', true) ?? ''} w='100%' rightSection={<IconLink />}
+                    <Text size="xs">Retry resumes a confirmed copy or checks an unconfirmed one. Inspect Google Drive and paste the completed notes link below if needed.</Text>
+                    <TextInput description='Link to Template Doc' value={editorState.email?.values?.resolveValue('Source Collab Notes Doc', true) ?? ''} w='100%' rightSection={<IconLink />}
                         onChange={(e) => {
                             const newValues = new Values(editorState.email?.values?.initialValues);
-                            newValues.setValue('Template Collab Notes Doc', { value: e.target.value, source: 'user' });
+                            newValues.setValue('Source Collab Notes Doc', { value: e.target.value, source: 'user' });
                             setEditorState((prev) => ({
                                 ...prev,
                                 email: {
@@ -85,11 +81,15 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
                         }} />
                     <TextInput description='Link to Final Notes Doc' value={editorState.email?.values?.resolveValue('Collab Notes Link', true) ?? ''} w='100%' rightSection={<IconLink />}
                         onChange={(e) => {
+                            const nextValues = new Values(editorState.email?.values?.initialValues);
+                            nextValues.setValue("Collab Notes Link", { value: e.target.value, source: "user" });
                             setEditorState((prev) => ({
                                 ...prev,
                                 email: {
                                     ...prev.email,
-                                    referenceDocURL: e.target.value,
+                                    values: nextValues,
+                                    notesCopyIntent: undefined,
+                                    notesEditsApplied: true,
                                 }
                             }));
                         }} />
@@ -127,88 +127,33 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
 
 
 
-    const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
-
-        const email = editorState.email;
-        const values = email?.values;
-
-        if (!email || !values) return setMessage('No email found.');
-
-        let url = values.resolveValue('Collab Notes Link', true);
-
-        if (!url || url.length === 0) {
-            const sourceDoc = values.resolveValue("Source Collab Notes Doc", true) ?? '';
-
-            if (!sourceDoc || !isValidHttpUrl(sourceDoc)) {
-                return setMessage('Invalid source document link.');
-            }
-
-            const contentRes = await getGoogleDocContentByUrl(sourceDoc, globalSettings.googleAccessToken ?? '');
-
-            if (!contentRes.success || !contentRes.content || !contentRes.title) {
-                return setMessage(contentRes.error);
-            }
-
-            const requests = createVariableEdits(contentRes, values);
-
-            const newTitle = new Variables(contentRes.title).resolveWith(values);
-
-            const createRes = await createSiblingGoogleDoc(sourceDoc, newTitle, requests, globalSettings.googleAccessToken ?? '');
-
-            const { success, newFileId, error } = createRes;
-            if (!success || !newFileId) {
-                return setMessage(error ?? 'Error creating collaborative notes document.');
-            }
-            url = createGoogleDocLink(newFileId);
-            values.setValue('Collab Notes Link', { value: url, source: 'remote' });
-
-
-            setEditorState((prev) => ({
-                ...prev,
-                email: {
-                    ...prev.email,
-                    values: new Values(values.initialValues),
+    const tryAction = async (): Promise<boolean> => {
+        const initial = editorState;
+        if (!initial.email) throw new Error("No notes draft found.");
+        let expectedValues = JSON.stringify(initial.email.values?.initialValues);
+        await createScheduleEntryCollabNotes({
+            email: initial.email,
+            googleAccessToken: globalSettings.googleAccessToken,
+            loadEmail: async () => initial,
+            editEmail: async next => {
+                const active = current.current;
+                if (!next?.email || active.email?.uuid !== initial.email?.uuid || JSON.stringify(active.email?.values?.initialValues) !== expectedValues) return false;
+                const values = new Values(active.email?.values?.initialValues);
+                for (const name of ["Collab Notes Link", "Collab PDF Link"]) {
+                    const value = next.email.values?.getCurrentValue(name);
+                    if (value !== undefined) values.setValue(name, { value, source: "user" });
                 }
-            }));
-        }
-
-        const notesName = values.resolveValue('Collab Notes ID', true) ?? '';
-        let pdfUrl = values.resolveValue('Collab PDF Link', true) ?? '';
-        let ids = [values.resolveValue('id', true)].filter((value): value is string => value !== undefined);
-        let originalIds = [values.resolveValue('Original ID', true)].filter((value): value is string => value !== undefined);
-
-        if (values.getCurrentValue('Is Combined Workshop Session') === 'Is Combined Workshop Session') {
-            ids = [values.getCurrentValue('Lecture ID'), values.getCurrentValue('Coaching ID')].filter((value): value is string => value !== undefined);
-            originalIds = [values.getCurrentValue('Original Lecture ID'), values.getCurrentValue('Original Coaching ID')].filter((value): value is string => value !== undefined);
-        }
-        if (values.getCurrentValue('Is Combined Options Session') === 'Is Combined Options Session') {
-            ids = [values.getCurrentValue('First ID'), values.getCurrentValue('Second ID')].filter((value): value is string => value !== undefined);
-            originalIds = [values.getCurrentValue('Original First ID'), values.getCurrentValue('Original Second ID')].filter((value): value is string => value !== undefined);
-        }
-
-        const pdfRes = await saveNotesDoc(notesName, url, ids, values.resolveValue('Calendar Table ID', true) ?? '', originalIds, pdfUrl);
-
-        if (!pdfRes.success) {
-            return setMessage(pdfRes.error ?? 'Error saving collaborative notes document.');
-        }
-
-        pdfUrl = pdfRes.pdfUrl ?? '';
-
-
-        values.setValue('Collab PDF Link', { value: pdfUrl, source: 'remote' });
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                areNotesSaved: true,
-                values: new Values(values.initialValues),
-            }
-        }));
-
+                const state = { ...active, email: { ...active.email, values, notesCopyIntent: next.email.notesCopyIntent, notesEditsApplied: next.email.notesEditsApplied, areNotesSaved: next.email.areNotesSaved } };
+                if (!await editEmail(state)) return false;
+                expectedValues = JSON.stringify(values.initialValues);
+                current.current = state;
+                return true;
+            },
+        });
         return true;
-    }
+    };
 
-    const tryUndo = async () => {
+    const tryUndo = async (setMessage: (message: React.ReactNode) => void) => {
         const values = editorState.email?.values;
         if (!values) return true;
         const collabNotesLink = editorState.email?.values?.resolveValue('Collab Notes Link', true);
@@ -230,10 +175,11 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
         const undoRes = await undoSaveNotesDoc(ids, values.resolveValue('Calendar Table ID', true) ?? '', originalIds);
 
         if (!undoRes.success) {
-            return true;
+            setMessage(undoRes.error ?? "Removing the notes links was not confirmed. Existing links have been retained.");
+            return false;
         }
 
-        setEditorState((prev) => ({
+        setEditorState((prev) => prev.email?.uuid !== editorState.email?.uuid ? prev : ({
             ...prev,
             email: {
                 ...prev.email,
@@ -255,6 +201,7 @@ export function CreateCollaborativeNotes({ shouldAutoStart, hasResolvedRemote }:
             tryAction={tryAction}
             tryUndo={tryUndo}
             allowsUndo
+            noUndoOnRedo
         />
     )
 }

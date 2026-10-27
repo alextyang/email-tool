@@ -41,6 +41,7 @@ type CopyDocResult = {
     newFileId?: string;
     newFileName?: string;
     error?: string;
+    unknown?: boolean;
 };
 
 export type GetContentDocResult = {
@@ -117,33 +118,32 @@ export async function testGoogleToken(token: string): Promise<TokenResponse | un
     return readGoogleJsonResponse<TokenResponse>(res);
 }
 
-export async function copyGoogleDocByUrl(docUrl: string, newName: string, accessToken: string): Promise<CopyDocResult> {
+/** A resumed intent may reconcile, but may never dispatch another copy. */
+export async function copyGoogleDocByUrl(docUrl: string, newName: string, accessToken: string, intent?: { id: string; resume: boolean }): Promise<CopyDocResult> {
+    if (isRemoteReadOnlyMode()) return { success: false, error: getRemoteReadOnlyMessage("copy Google document") };
+    if (!intent?.id) return { success: false, error: "Save a durable copy intent before creating a document." };
+    let dispatched = false;
     try {
         const fileId = extractGoogleDocId(docUrl);
-        if (!fileId) {
-            return { success: false, error: "Invalid Google Docs URL" };
+        if (!fileId) return { success: false, error: "Invalid Google Docs URL" };
+        if (intent.resume) {
+            const query = `appProperties has { key='emailToolCopyIntent' and value='${intent.id.replace(/'/g, "")}' } and trashed=false`;
+            const response = await providerFetch(`${GOOGLE_DRIVE_API_BASE_URL}?q=${encodeURIComponent(query)}&fields=nextPageToken,files(id,name,mimeType,appProperties)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`, { headers: getBearerHeaders(accessToken) });
+            if (!response.ok) return { success: false, unknown: true, error: "The copy is unconfirmed. Inspect Google Drive, then retry reconciliation." };
+            const data = await response.json() as { nextPageToken?: string; files?: Array<{ id?: string; name?: string; mimeType?: string; appProperties?: Record<string, string> }> };
+            const files = data.files?.filter(file => file.id && file.mimeType === "application/vnd.google-apps.document" && file.appProperties?.emailToolCopyIntent === intent.id);
+            if (data.nextPageToken || files?.length !== 1) return { success: false, unknown: true, error: "The previous copy has an unknown outcome. Inspect Google Drive or supply the completed document link; no additional copy was made." };
+            return { success: true, newFileId: files[0].id, newFileName: files[0].name };
         }
-
-        console.log("Copying Google Doc:", fileId);
-
-        const metadataResult = await fetchDriveFileMetadata(fileId, accessToken, "name,parents");
-        if (!metadataResult.success) {
-            console.log("Copying Google Doc:", metadataResult.response);
-            return { success: false, error: "Failed to fetch file metadata" };
-        }
-
-        const copyResult = await copyDriveFile(fileId, newName, metadataResult.metadata.parents, accessToken);
-        if (!copyResult.success) {
-            return { success: false, error: copyResult.error };
-        }
-
-        return {
-            success: true,
-            newFileId: copyResult.file.id,
-            newFileName: copyResult.file.name,
-        };
-    } catch (err: unknown) {
-        return { success: false, error: getErrorMessage(err) };
+        const metadata = await fetchDriveFileMetadata(fileId, accessToken, "name,parents");
+        if (!metadata.success) return { success: false, error: "Failed to fetch source document metadata. No copy was made." };
+        dispatched = true;
+        const result = await copyDriveFile(fileId, newName, metadata.metadata.parents, accessToken, intent.id);
+        if (!result.success) return result;
+        if (typeof result.file.id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(result.file.id)) return { success: false, unknown: true, error: "Google did not return a copy ID. Inspect Drive before retrying." };
+        return { success: true, newFileId: result.file.id, newFileName: result.file.name };
+    } catch (error) {
+        return { success: false, unknown: dispatched || intent.resume, error: getErrorMessage(error) };
     }
 }
 
@@ -176,58 +176,19 @@ export async function getGoogleDocContentByUrl(docUrl: string, accessToken: stri
     }
 }
 
-export async function createSiblingGoogleDoc(docUrl: string, newName: string, edits: GoogleDocsBatchUpdateRequest[], accessToken: string): Promise<CreateSiblingDocResult> {
-    if (isRemoteReadOnlyMode()) {
-        const identifier = newName || docUrl || "unknown";
-        const error = getRemoteReadOnlyMessage(`create Google doc copy ${identifier}`);
-        warnRemoteMutationBlocked(`create Google doc copy ${identifier}`);
-        return { success: false, error };
-    }
-
+/** Replace operations are replayable after the copy ID has been checkpointed. */
+export async function updateGoogleDocByUrl(docUrl: string, edits: GoogleDocsBatchUpdateRequest[], accessToken: string): Promise<CreateSiblingDocResult> {
+    if (isRemoteReadOnlyMode()) return { success: false, error: getRemoteReadOnlyMessage("edit Google document") };
+    const fileId = extractGoogleDocId(docUrl);
+    if (!fileId) return { success: false, error: "Invalid Google Docs URL" };
     try {
-        const fileId = extractGoogleDocId(docUrl);
-        if (!fileId) {
-            return { success: false, error: "Invalid Google Docs URL" };
-        }
-
-        console.log("Creating sibling Google Doc:", fileId);
-
-        const metadataResult = await fetchDriveFileMetadata(fileId, accessToken, "parents");
-        if (!metadataResult.success) {
-            return { success: false, error: "Failed to fetch file metadata" };
-        }
-
-        const copyResult = await copyDriveFile(fileId, newName, metadataResult.metadata.parents, accessToken);
-        if (!copyResult.success) {
-            return { success: false, error: copyResult.error };
-        }
-        if (!copyResult.file.id) {
-            return { success: false, error: "Copy failed: Unknown error" };
-        }
-
-        const updateRes = await providerFetch(`${GOOGLE_DOCS_API_BASE_URL}/${copyResult.file.id}:batchUpdate`, {
-            method: "POST",
-            headers: getJsonBearerHeaders(accessToken),
-            body: JSON.stringify({ requests: edits }),
+        const response = await providerFetch(`${GOOGLE_DOCS_API_BASE_URL}/${fileId}:batchUpdate`, {
+            method: "POST", headers: getJsonBearerHeaders(accessToken), body: JSON.stringify({ requests: edits }),
         });
-
-        if (!updateRes.ok) {
-            const error = await updateRes.text();
-            console.log("Update failed:", error);
-            return { success: false, error };
-        }
-
-        const updateData = await readGoogleJsonResponse<unknown>(updateRes);
-        console.log("Document updated successfully:", updateData);
-
-        return {
-            success: true,
-            newFileId: copyResult.file.id,
-            newFileName: newName,
-        };
-    } catch (err: unknown) {
-        return { success: false, error: getErrorMessage(err) };
-    }
+        if (!response.ok) return { success: false, error: await readGoogleApiError(response, "Document update was not confirmed. Retry with the same document.") };
+        await response.json();
+        return { success: true, newFileId: fileId };
+    } catch (error) { return { success: false, error: getErrorMessage(error) }; }
 }
 
 export async function deleteGoogleDocByUrl(url: string, accessToken: string): Promise<DeleteDocResult> {
@@ -324,9 +285,10 @@ async function copyDriveFile(
     newName: string,
     parents: string[] | undefined,
     accessToken: string,
+    intentId: string,
 ): Promise<
     | { success: true; file: DriveFileCopyResponse }
-    | { success: false; error: string }
+    | { success: false; error: string; unknown?: boolean }
 > {
     const response = await providerFetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}/copy?supportsAllDrives=true`, {
         method: "POST",
@@ -334,6 +296,7 @@ async function copyDriveFile(
         body: JSON.stringify({
             name: newName,
             parents,
+            appProperties: { emailToolCopyIntent: intentId },
         }),
     });
 
@@ -341,6 +304,7 @@ async function copyDriveFile(
         return {
             success: false,
             error: `Copy failed: ${await readGoogleApiError(response, "Unknown error")}`,
+            unknown: response.status >= 500,
         };
     }
 

@@ -102,7 +102,7 @@ export function RemoteStep(
     const currentStateContent = useMemo(() => stateContent[stepState], [stateContent, stepState]);
 
     const handleStart = useCallback(async () => {
-        if (stepState !== 'ready' && stepState !== 'manual')
+        if (stepState !== 'ready' && stepState !== 'manual' && !(noUndoOnRedo && (stepState === 'failed' || stepState === 'succeeded')))
             return;
 
         setStepState('pending');
@@ -122,7 +122,7 @@ export function RemoteStep(
             setHadIssue(true);
             setMessage('Failed take action. Please try again. \n' + error);
         }
-    }, [setHadIssue, stepState, tryAction]);
+    }, [noUndoOnRedo, setHadIssue, stepState, tryAction]);
 
     const handleUndo = useCallback(async () => {
         if ((stepState !== 'succeeded' && stepState !== 'failed') || !tryUndo)
@@ -147,6 +147,7 @@ export function RemoteStep(
     }, [setHadIssue, stepState, tryUndo]);
 
     const handleRedo = useCallback(async () => {
+        if (noUndoOnRedo) { await handleStart(); return; }
         if (!noUndoOnRedo || !tryUndo)
             await handleUndo();
         else
@@ -197,10 +198,10 @@ export function RemoteStep(
             rightContent={
                 <Flex gap={10} onMouseEnter={() => setShowSecondaryAction(true)} onMouseLeave={() => setShowSecondaryAction(false)}>
                     {stepState === 'succeeded' && tryUndo && allowsUndo ?
-                        <ActionIcon variant="light" color="gray.5" h={40} w={40} onClick={handleUndo} opacity={showSecondaryAction ? 0.99 : 0} className="transition-opacity"><IconArrowBackUp /></ActionIcon>
+                        <ActionIcon aria-label={`Undo ${currentStateContent.title}`} variant="light" color="gray.5" h={40} w={40} onClick={handleUndo} opacity={showSecondaryAction ? 0.99 : 0} className="transition-opacity"><IconArrowBackUp /></ActionIcon>
                         : null}
                     {stepState === 'failed' || (stepState === 'succeeded' && allowsRedo) ?
-                        <ActionIcon variant="light" color="gray.5" h={40} w={40} onClick={handleRedo} opacity={showSecondaryAction || allowsRedo ? 0.99 : 0} className="transition-opacity"><IconRefresh /></ActionIcon>
+                        <ActionIcon aria-label={`Retry ${currentStateContent.title}`} variant="light" color="gray.5" h={40} w={40} onClick={handleRedo} opacity={showSecondaryAction || allowsRedo ? 0.99 : 0} className="transition-opacity"><IconRefresh /></ActionIcon>
                         : null}
                     <div onClick={handleStart} className="cursor-pointer">
                         {currentStateContent.rightContent}

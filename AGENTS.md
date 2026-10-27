@@ -29,6 +29,9 @@ dependency cleanup, provider engine, publication or remote Git changes.
 - Never pass a browser AbortSignal through a Next server-action boundary.
 - Provider HTTP calls use the shared 20-second deadline (configurable up to 60
   seconds); the transport never retries writes.
+- Google document copies require a saved per-email intent; retries reconcile the
+  exact intent through Drive appProperties. Save the copy ID before document
+  edits or PDF publication. An absent/ambiguous match never authorizes a copy.
 - Keep credentials out of source/logs. All verification uses local fixtures or
   read-only access; no live provider writes.
 - Prefer concrete edits. Extract shared behavior only after three actual uses;

@@ -1,17 +1,21 @@
 import { EditorContext, GlobalSettingsContext } from "@/domain/context";
-import { copyGoogleDocByUrl, deleteGoogleDocByUrl } from "@/domain/integrations/google-drive/googleActions";
-import { createGoogleDocLink } from "@/domain/integrations/links";
+import { deleteGoogleDocByUrl } from "@/domain/integrations/google-drive/googleActions";
+import { createReferenceDoc } from "@/domain/integrations/google-drive/reference-doc";
+import { SavedEmailsContext } from "@/domain/email/save/saveData";
 import { openPopup } from "@/domain/interface/popup";
 import { isValidHttpUrl } from "@/domain/values/validation";
 import { Values } from "@/domain/values/valueCollection";
 import { Anchor, Button, Flex, Loader, Text, TextInput, ThemeIcon } from "@mantine/core";
 import { IconClipboardCheck, IconClipboardText, IconClipboardX, IconExternalLink, IconLink } from "@tabler/icons-react";
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 import { RemoteStep, StateContent } from "../step-template";
 
 export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boolean }) {
     const [globalSettings] = useContext(GlobalSettingsContext);
     const [editorState, setEditorState] = useContext(EditorContext);
+    const [, , , editEmail] = useContext(SavedEmailsContext);
+    const current = useRef(editorState);
+    current.current = editorState;
 
     if (editorState.email?.values?.getCurrentValue('Is Variation') === 'Is Variation') {
         return null; // Skip if this is a variation email
@@ -54,7 +58,7 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
                 </Anchor>,
             expandedContent:
                 <Flex gap={20} direction="column" align="start" justify="space-between" w='100%' p={12}>
-                    <Text size="xs">Either input a source document to duplicate and retry, <br />or input a completed reference document below and continue.</Text>
+                    <Text size="xs">Retry checks any unconfirmed copy without making another. Inspect Google Drive and paste the completed document link below if needed.</Text>
                     <TextInput description='Link to Source Reference Doc' value={editorState.email?.values?.resolveValue('Source Reference Doc', true)} w='100%' rightSection={<IconLink />}
                         onChange={(e) => {
                             const newValues = new Values(editorState.email?.values?.initialValues);
@@ -74,6 +78,7 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
                                 email: {
                                     ...prev.email,
                                     referenceDocURL: e.target.value,
+                                    referenceCopyIntent: undefined,
                                 }
                             }));
                         }} />
@@ -98,7 +103,7 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
     }
 
     const isDone = () => {
-        return editorState.email?.referenceDocURL !== undefined && editorState.email?.referenceDocURL.length > 0;
+        return Boolean(editorState.email?.referenceDocURL && isValidHttpUrl(editorState.email.referenceDocURL));
     }
 
     const tryAction = async (setMessage: (m: React.ReactNode) => void): Promise<boolean | void> => {
@@ -109,25 +114,16 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
         if (!email || !values) return setMessage('No email found.');
 
         const sourceDoc = values.resolveValue("Source Reference Doc", true) ?? '';
-        const docName = values.resolveValue("Template Name", true) ?? '';
 
         if (!sourceDoc || !isValidHttpUrl(sourceDoc)) {
             return setMessage('Invalid source document link.');
         }
 
-        const res = await copyGoogleDocByUrl(sourceDoc, docName, globalSettings.googleAccessToken ?? '');
-
-        if (!res.success || !res.newFileId) {
-            return setMessage(res.error);
-        }
-
-        setEditorState((prev) => ({
-            ...prev,
-            email: {
-                ...prev.email,
-                referenceDocURL: createGoogleDocLink(res.newFileId),
-            }
-        }));
+        await createReferenceDoc(email, globalSettings.googleAccessToken ?? '', async nextEmail => {
+            const active = current.current;
+            if (active.email?.uuid !== email.uuid || JSON.stringify(active.email?.values?.initialValues) !== JSON.stringify(values.initialValues)) return false;
+            return editEmail({ ...active, email: { ...active.email, referenceDocURL: nextEmail.referenceDocURL, referenceCopyIntent: nextEmail.referenceCopyIntent } });
+        });
 
         return true;
     }
@@ -141,11 +137,12 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
             return;
         }
 
-        setEditorState((prev) => ({
+        setEditorState((prev) => prev.email?.referenceDocURL !== referenceDocURL ? prev : ({
             ...prev,
             email: {
                 ...prev.email,
                 referenceDocURL: undefined,
+                referenceCopyIntent: undefined,
             }
         }));
 
@@ -161,6 +158,7 @@ export function CreateReferenceDoc({ shouldAutoStart }: { shouldAutoStart: boole
             tryAction={tryAction}
             tryUndo={tryUndo}
             allowsUndo
+            noUndoOnRedo
         />
     )
 }

@@ -20,6 +20,7 @@ async function main() {
     };
     const fixtureValues = new Values();
     fixtureValues.addDict(values, "user");
+    if (process.env.CHECK_COPY === "true") fixtureValues.addDict({ "Source Reference Doc": "https://docs.google.com/document/d/source/edit", "Template Name": "Reference fixture" }, "user");
     let remoteState: EditorState = {
         step: 1,
         email: new Email(undefined, { name: "Acceptance draft", uuid: "browser-draft", airtableId: "rec_acceptance", template: values.Template,
@@ -28,10 +29,21 @@ async function main() {
     let failWrites = true;
     let failDeletes = true;
     let deletes = 0;
+    let copies = 0;
+    let copyVisible = false;
+    let copyProperties: unknown;
     const provider = createServer(async (request, response) => {
         let body = "";
         for await (const chunk of request) body += chunk;
         response.setHeader("content-type", "application/json");
+        if (request.url?.includes("/drive/v3/files")) {
+            if (request.url.includes("/copy")) {
+                copies++; copyProperties = JSON.parse(body).appProperties;
+                response.writeHead(503); response.end('{"error":{"message":"copy applied, response lost"}}');
+            } else if (request.url.includes("?q=")) response.end(JSON.stringify({ files: copyVisible ? [{ id: "copied_reference", mimeType: "application/vnd.google-apps.document", appProperties: copyProperties }] : [] }));
+            else response.end('{"name":"Source","parents":[]}');
+            return;
+        }
         if (request.method === "DELETE") {
             deletes++;
             response.writeHead(failDeletes ? 503 : 200);
@@ -87,6 +99,23 @@ async function main() {
             const button = await page.waitForSelector(`xpath/.//button[contains(., '${text}')]`);
             assert(button); await button.click();
         };
+        if (process.env.CHECK_COPY === "true") {
+            failWrites = false;
+            await click("Create Doc");
+            await page.waitForSelector('button[aria-label^="Retry"]');
+            assert.equal(copies, 1);
+            await page.reload({ waitUntil: "domcontentloaded" });
+            await click("Create Doc");
+            await page.waitForSelector('button[aria-label^="Retry"]');
+            assert.equal(copies, 1, "Reload and query miss must not create another document");
+            copyVisible = true;
+            await page.click('button[aria-label^="Retry"]');
+            await page.waitForFunction(() => [...document.querySelectorAll("button")].some(node => node.textContent?.includes("Open Doc")));
+            assert.ok(remoteState.email?.referenceDocURL?.includes("copied_reference"));
+            assert.equal(copies, 1);
+            console.log("PASS: rendered copy/reload/retry reconciles one document without a duplicate");
+            return;
+        }
         if (process.env.CHECK_DELETE === "true") {
             failWrites = false;
             await click("Delete");

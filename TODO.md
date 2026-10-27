@@ -18,7 +18,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 6. [x] Flush on navigation and reject stale load/refresh completions.
 7. [x] Preserve selected manual/variation targets; validate content approval.
 8. [x] Confirm provider deletion before clearing IDs in every caller.
-9. [ ] Bound provider requests; guard/reconcile uncertain Google copies.
+9. [x] Bound provider requests; guard/reconcile uncertain Google copies.
 10. [ ] Restore schedule position/data and keyboard-capable controls.
 11. [ ] Run integrated production/interaction gates, review footprint and commit
     the final evidence.
@@ -83,6 +83,13 @@ Full suite 127/127, lint/typecheck pass (`09-*`).
 Step 9a: stalled real HTTP fixtures exceeded the requested budget before the
 deadline fix; now provider calls abort inside their configured budget without
 transport retries. Full suite 128/128, lint/typecheck pass (`10-*`).
+
+Step 9b: reference copy bypassed read-only mode and neither copy flow retained
+intent/IDs across lost responses. Real HTTP tests now cover both unknown-copy
+paths, blocked intent saves, and notes edit failure/reuse. Chromium confirms
+copy/reload/query-miss/retry creates one document and saves its reconciled URL.
+Confirmed IDs are checkpointed before subsequent work; manual notes inputs now
+update the notes link, not the reference link. Full gates recorded in `11-*`.
 
 ## [COMPLETED]
 

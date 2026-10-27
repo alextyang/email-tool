@@ -40,7 +40,7 @@ export function HomeScreen({
                         <Loader size="xl" type="bars" />
                     </Flex>
 
-                    {CurrentStep ? <CurrentStep /> : "Missing step"}
+                    {CurrentStep ? <CurrentStep key={editorState.email?.uuid ?? editorState.email?.name ?? "schedule"} /> : "Missing step"}
                 </ScrollArea>
             </main>
         </div>

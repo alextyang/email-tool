@@ -81,6 +81,9 @@ export class Email {
     campaignId?: string; // Campaign ID in Active Campaign
 
     referenceDocURL?: string;
+    referenceCopyIntent?: { id: string; source: string; name: string };
+    notesCopyIntent?: { id: string; source: string; name: string };
+    notesEditsApplied?: boolean;
     areNotesSaved?: boolean;
     notionURL?: string; // URL of the Notion card
     notionId?: string; // ID of the Notion card
