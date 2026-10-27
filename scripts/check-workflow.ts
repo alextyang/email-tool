@@ -130,9 +130,16 @@ async function main() {
                     await request.respond({ status: failRefresh && url.searchParams.get("refresh") === "true" ? 503 : 200, contentType: "application/json", body: JSON.stringify({ ok: !failRefresh, data: { emails: JSON.stringify(rows), offset: 0, totalEmails: rows.length } }) });
                 } catch { /* The current query may have cancelled this older request. */ }
             });
-        } else await page.evaluateOnNewDocument(value => {
-            if (!sessionStorage.getItem("currentEmail")) sessionStorage.setItem("currentEmail", value);
-        }, compressText("Acceptance draft"));
+        } else {
+            await page.evaluateOnNewDocument(value => {
+                if (!sessionStorage.getItem("currentEmail")) sessionStorage.setItem("currentEmail", value);
+            }, compressText("Acceptance draft"));
+            await page.setRequestInterception(true);
+            page.on("request", async request => {
+                if (new URL(request.url()).pathname === "/api/schedule") await request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, data: { emails: "[]", offset: 0, totalEmails: 0 } }) });
+                else await request.continue();
+            });
+        }
         await page.goto(origin, { waitUntil: "domcontentloaded" });
         if (process.env.CHECK_PENDING === "true") {
             failWrites = false;
