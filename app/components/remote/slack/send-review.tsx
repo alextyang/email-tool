@@ -434,6 +434,7 @@ export function SendReview({ shouldAutoStart, parentShouldAutoStart }: SendRevie
             tryUndo={tryUndo}
             allowsUndo={false}
             allowsRedo={true}
+            locksNavigation={false}
         />
     );
 }

@@ -20,6 +20,7 @@ async function main() {
     };
     const fixtureValues = new Values();
     fixtureValues.addDict(values, "user");
+    if (process.env.CHECK_PENDING === "true") fixtureValues.addDict({ "Send Type": "POSTMARK", "Automation ID": "1", "Template Name": "Fixture", "Campaign Name": "Fixture", "List ID": "1", "Segment ID": "2", "From Name": "Fixture", "From Email": "test@example.test", "Reply To": "test@example.test" }, "user");
     if (process.env.CHECK_COPY === "true") fixtureValues.addDict({ "Source Reference Doc": "https://docs.google.com/document/d/source/edit", "Template Name": "Reference fixture" }, "user");
     let remoteState: EditorState = {
         step: 1,
@@ -32,10 +33,23 @@ async function main() {
     let copies = 0;
     let copyVisible = false;
     let copyProperties: unknown;
+    let templateRequested = false;
+    let releaseTemplate!: () => void;
+    const templateReleased = new Promise<void>(done => { releaseTemplate = done; });
+    if (process.env.CHECK_PENDING === "true") {
+        remoteState.step = 3;
+        remoteState.email!.HTML = "<html><body>Approved fixture email</body></html>";
+    }
     const provider = createServer(async (request, response) => {
         let body = "";
         for await (const chunk of request) body += chunk;
         response.setHeader("content-type", "application/json");
+        if (request.url?.includes("/api/3/templates") && process.env.CHECK_PENDING === "true") {
+            templateRequested = true;
+            await templateReleased;
+            response.end('{"template":{"id":"12345"}}');
+            return;
+        }
         if (request.url?.includes("/drive/v3/files")) {
             if (request.url.includes("/copy")) {
                 copies++; copyProperties = JSON.parse(body).appProperties;
@@ -56,7 +70,8 @@ async function main() {
             const record = JSON.parse(body).records[0];
             remoteState = JSON.parse(decompressText(record.fields.Data));
         }
-        response.end(JSON.stringify({ records: request.url?.includes(AT_EMAIL_TABLE) ? [{ id: "rec_acceptance", fields: { "Email ID": "Acceptance draft", Data: compressText(JSON.stringify(remoteState)) } }] : [] }));
+        const record = { id: "rec_acceptance", fields: { "Email ID": "Acceptance draft", Data: compressText(JSON.stringify(remoteState)) } };
+        response.end(JSON.stringify(request.url?.includes(`${AT_EMAIL_TABLE}/rec_acceptance`) ? record : { records: request.url?.includes(AT_EMAIL_TABLE) ? [record] : [] }));
     });
     await new Promise<void>(done => provider.listen(0, "127.0.0.1", done));
     const address = provider.address();
@@ -107,6 +122,7 @@ async function main() {
                 const rows = Array.from({ length: marker ? 1 : 100 }, (_, index) => {
                     const row = new Values();
                     row.addDict({ "Email ID": index ? `Scheduled ${index}` : "Acceptance draft", "Email Name": marker || `Scheduled ${index}`, Program: "Research", "Email Type": marker || "Content", "Creation Type": "manual", "Send Date": new Date(Date.UTC(2030, 7, 12, 16, index)).toISOString() }, "email");
+                    row.addDict({ "Email ID": index ? `Scheduled ${index}` : "Acceptance draft", "Email Name": marker || `Scheduled ${index}` }, "user");
                     return { email: new Email(row) };
                 });
                 try {
@@ -117,6 +133,25 @@ async function main() {
             if (!sessionStorage.getItem("currentEmail")) sessionStorage.setItem("currentEmail", value);
         }, compressText("Acceptance draft"));
         await page.goto(origin, { waitUntil: "domcontentloaded" });
+        if (process.env.CHECK_PENDING === "true") {
+            failWrites = false;
+            let exportButton;
+            try { exportButton = await page.waitForSelector('xpath/.//button[contains(., "Export Template")]', { timeout: 6000 }); }
+            catch (error) { console.log("Publisher fixture", (await page.evaluate(() => document.body.innerText)).slice(0, 2500)); throw error; }
+            assert(exportButton); await exportButton.click();
+            for (let attempt = 0; !templateRequested && attempt < 100; attempt++) await delay(20);
+            assert(templateRequested);
+            const leave = await page.waitForSelector('xpath/.//button[contains(., "Return to Schedule")]');
+            assert(leave); await leave.click();
+            await page.waitForFunction(() => [...document.querySelectorAll("[role=alert]")].some(node => /pending.*action|action.*pending/i.test(node.textContent ?? "")), { timeout: 3500 });
+            releaseTemplate();
+            await page.waitForSelector('xpath/.//button[contains(., "Edit Template")]');
+            await leave.click();
+            await page.waitForFunction(() => [...document.querySelectorAll("button")].some(node => node.textContent?.includes("Add Email")));
+            assert.equal(remoteState.email?.templateId, "12345");
+            console.log("PASS: navigation waits for the provider action and preserves its confirmed ID");
+            return;
+        }
         if (scheduleMode) {
             await page.waitForFunction(() => document.querySelectorAll("button").length > 95);
             if (scheduleMode !== "keyboard") {
@@ -144,7 +179,12 @@ async function main() {
             failWrites = false;
             const open = await page.waitForSelector('xpath/.//button[contains(., "Editing")]');
             assert(open); await open.focus(); await page.keyboard.press("Enter");
-            await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Acceptance subject"), { timeout: 4000 });
+            try {
+                await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Acceptance subject"), { timeout: 4000 });
+            } catch (error) {
+                console.log("Keyboard failure page", (await page.evaluate(() => document.body.innerText)).slice(0, 1500));
+                throw error;
+            }
             console.log("PASS: schedule email activation works with the keyboard");
             return;
         }
@@ -221,6 +261,7 @@ async function main() {
         assert.equal(new Values(remoteState.email?.values?.initialValues).getCurrentValue("Subject"), "Latest edit");
         console.log("PASS: failed save blocks navigation; confirmed retry preserves the latest remote content");
     } finally {
+        releaseTemplate();
         await browser?.close();
         if (child.exitCode === null) {
             child.kill("SIGTERM");

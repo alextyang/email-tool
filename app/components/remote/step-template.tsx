@@ -80,7 +80,7 @@ export function RemoteSource({ name, icon, refresh, edit, date, className, refre
 }
 
 export function RemoteStep(
-    { shouldAutoStart, stateContent, isReady, tryAction, tryUndo, isDone, allowsRedo, allowsUndo, noUndoOnRedo }:
+    { shouldAutoStart, stateContent, isReady, tryAction, tryUndo, isDone, allowsRedo, allowsUndo, noUndoOnRedo, locksNavigation = true }:
         {
             shouldAutoStart: boolean,
             stateContent: StateContent,
@@ -91,8 +91,9 @@ export function RemoteStep(
             allowsRedo?: boolean,
             allowsUndo?: boolean,
             noUndoOnRedo?: boolean
+            locksNavigation?: boolean
         }) {
-    const [editorState] = useContext(EditorContext);
+    const [editorState, , , , transitionGuard] = useContext(EditorContext);
     const [, setHadIssue] = useContext(HadIssue);
 
     const [stepState, setStepState] = useState<StepState>('waiting');
@@ -106,6 +107,8 @@ export function RemoteStep(
             return;
 
         setStepState('pending');
+        const guard = transitionGuard.current;
+        if (locksNavigation) guard.pendingActions = (guard.pendingActions ?? 0) + 1;
         try {
             const isSuccess = await tryAction(setMessage);
 
@@ -121,8 +124,13 @@ export function RemoteStep(
             setStepState('failed');
             setHadIssue(true);
             setMessage('Failed take action. Please try again. \n' + error);
+        } finally {
+            if (locksNavigation) {
+                guard.pendingActions = Math.max(0, (guard.pendingActions ?? 1) - 1);
+                if (!guard.pendingActions) guard.onPendingComplete?.();
+            }
         }
-    }, [noUndoOnRedo, setHadIssue, stepState, tryAction]);
+    }, [locksNavigation, noUndoOnRedo, setHadIssue, stepState, transitionGuard, tryAction]);
 
     const handleUndo = useCallback(async () => {
         if ((stepState !== 'succeeded' && stepState !== 'failed') || !tryUndo)
@@ -130,6 +138,8 @@ export function RemoteStep(
 
         setHadIssue(true);
         setStepState('pending');
+        const guard = transitionGuard.current;
+        if (locksNavigation) guard.pendingActions = (guard.pendingActions ?? 0) + 1;
         try {
             const isSuccess = await tryUndo(setMessage);
 
@@ -143,8 +153,13 @@ export function RemoteStep(
             setStepState('failed');
             setHadIssue(true);
             setMessage('Failed to delete template. Please try again. \n' + error);
+        } finally {
+            if (locksNavigation) {
+                guard.pendingActions = Math.max(0, (guard.pendingActions ?? 1) - 1);
+                if (!guard.pendingActions) guard.onPendingComplete?.();
+            }
         }
-    }, [setHadIssue, stepState, tryUndo]);
+    }, [locksNavigation, setHadIssue, stepState, transitionGuard, tryUndo]);
 
     const handleRedo = useCallback(async () => {
         if (noUndoOnRedo) { await handleStart(); return; }

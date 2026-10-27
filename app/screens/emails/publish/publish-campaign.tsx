@@ -8,7 +8,6 @@ import { HadIssue } from "@/app/components/remote/step-template";
 import { MarkComplete } from "@/app/components/remote/utility/mark-complete";
 import { MarkReviewed } from "@/app/components/remote/utility/mark-reviewed";
 import { EditorContext } from "@/domain/context";
-import { saveScheduleOpen } from "@/domain/email/save/saveData";
 import { useContext, useState } from "react";
 import { PublishModeShell, PublishReturnToScheduleFooter } from "./publish-shared";
 
@@ -30,7 +29,6 @@ export function CampaignPublisher() {
     const [hadIssue, setHadIssue] = useState<boolean>(false);
 
     const handleOpenSchedule = () => {
-        saveScheduleOpen();
         setEditorState({
             step: 0,
         });

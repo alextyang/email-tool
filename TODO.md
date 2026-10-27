@@ -112,6 +112,13 @@ reviewer. Bounded child-process regressions fail before/pass after; full suite
 140/140, lint/typecheck pass (`15-*`). No eligible reviewer is an explicit empty
 selection, not a hang or implicit self-review.
 
+Final action/navigation review: rendered Publish now reproduces a navigation
+attempt during a pending export. Navigation/deletion wait for active provider
+mutations, then preserve the confirmed ID; read-only review polling stays
+navigable. All three publisher footers delegate recovery-pointer clearing to the
+confirmed navigation barrier. Chromium and all 140 tests pass, with lint/typecheck
+(`16-*`).
+
 ## [COMPLETED]
 
 Historical baseline work follows; its checks are historical, not current proof.

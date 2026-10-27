@@ -7,6 +7,8 @@ import { EditorState, Saves } from "@/domain/schema";
 import { Button, Flex, Loader, Text } from "@mantine/core";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
+const PENDING_ACTION = "A provider action is still pending. Wait for its result before leaving or deleting this email.";
+
 export function SaveContextProvider({ children }: { children: React.ReactNode }) {
     const [editorState, setEditorState, , , transitionGuard] = useContext(EditorContext);
     const current = useRef(editorState);
@@ -66,8 +68,13 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
     useEffect(() => {
         transitionGuard.current = {
             onError: reportSaveFailure,
+            onPendingComplete: () => {
+                setSaveError(previous => previous === PENDING_ACTION ? undefined : previous);
+                setSaveStatus(previous => previous === "Action pending" ? "" : previous);
+            },
             beforeChange: async (previous, next) => {
                 if (!previous.email || previous.step === 0 || isDraftDeleted(previous)) return true;
+                if (transitionGuard.current.pendingActions) { setSaveError(PENDING_ACTION); setSaveStatus("Action pending"); return false; }
                 const advancing = draftKey(previous) === draftKey(next) && next.step > previous.step;
                 const state = advancing ? next : previous;
                 try {
@@ -145,6 +152,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
 
     const handleEmailDelete = async (id?: string) => {
         if (!id) return false;
+        if (transitionGuard.current.pendingActions) { setSaveError(PENDING_ACTION); setSaveStatus("Action pending"); return false; }
         const active = current.current;
         const target = [active.email?.name, active.email?.airtableId].includes(id) ? active : savesRef.current.find(save => [save.email?.name, save.email?.airtableId].includes(id));
         if (!target) return false;

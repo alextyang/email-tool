@@ -9,6 +9,8 @@ const noopSetEditorState: Dispatch<SetStateAction<EditorState>> = () => undefine
 const noopSetEditorStateDelayed = () => undefined;
 
 export type EditorTransitionGuard = {
+    pendingActions?: number;
+    onPendingComplete?: () => void;
     beforeChange?: (current: EditorState, next: EditorState) => Promise<boolean>;
     onError?: (error: unknown) => void;
 };
