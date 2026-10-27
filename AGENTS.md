@@ -14,6 +14,8 @@ server and HTTP fixtures: `npm run test:workflow` checks draft recovery, save
 retry and approval. Also run with `CHECK_DELETE=true`, `CHECK_COPY=true`,
 `CHECK_PENDING=true`, `CHECK_SCHEDULE=full` and `CHECK_SCHEDULE=keyboard` separately.
 These checks override provider credentials and never send live emails.
+After building, `CHECK_PRODUCTION=true npm run test:workflow` exercises the
+production server with the same isolated providers.
 
 ## Goals and non-goals
 

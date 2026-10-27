@@ -82,8 +82,9 @@ async function main() {
     assert(appAddress && typeof appAddress !== "string");
     const port = appAddress.port;
     await new Promise<void>(done => portServer.close(() => done()));
-    const child = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "dev", "-p", String(port)], {
-        env: { ...process.env, NODE_ENV: "development", NODE_OPTIONS: `--require="${resolve("tests/helpers/provider-preload.cjs")}"`,
+    const production = process.env.CHECK_PRODUCTION === "true";
+    const child = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), production ? "start" : "dev", "-p", String(port)], {
+        env: { ...process.env, NODE_ENV: production ? "production" : "development", NODE_OPTIONS: `--require="${resolve("tests/helpers/provider-preload.cjs")}"`,
             EMAIL_TEST_PROVIDER: `http://127.0.0.1:${address.port}`, EMAIL_TOOL_REMOTE_READ_ONLY: "false",
             AIRTABLE_READ_API_KEY: "fixture-only", ACTIVECAMPAIGN_API_KEY: "fixture-only", NOTION_TOKEN: "fixture-only", GOOGLE_CLIENT_SECRET: "fixture-only" },
         stdio: ["ignore", "pipe", "pipe"],
