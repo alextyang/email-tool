@@ -305,6 +305,7 @@ function Sidebar({ isSidebarOpen, setIsSidebarOpen }: { isSidebarOpen: boolean; 
             top={0}
             bottom={0}
             bg="gray.0"
+            inert={!(isSidebarOpen || pinSidebar)}
             suppressHydrationWarning
             ref={ref}
             pb={72}
@@ -455,7 +456,7 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
         });
     };
 
-    const handleSelect = async (event: React.MouseEvent<HTMLDivElement>) => {
+    const handleSelect = async (event: React.MouseEvent<HTMLElement>) => {
         if (event.target !== event.currentTarget) {
             return;
         }
@@ -514,7 +515,7 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
             }}
         >
             <Flex gap={8} align="center" className="z-40 w-full">
-                <Box className="absolute top-0 bottom-0 left-0 right-0 z-40 " onClick={handleSelect} />
+                <Box component="button" type="button" aria-label={`Open ${details.emailId}`} className="absolute top-0 bottom-0 left-0 right-0 z-40 bg-transparent border-0 cursor-pointer" onClick={handleSelect} />
                 <Flex className={" justify-center items-center absolute top-0 left-0 right-0 bottom-0 z-30 pointer-events-none " + (processing ? " backdrop-blur-xs" : "")}>
                     {processing ? <Loader size="md" color="blue" type="dots" /> : null}
                 </Flex>
@@ -597,7 +598,7 @@ function EmailItemMenu({
             closeOnItemClick
         >
             <Menu.Target>
-                <ActionIcon className=" !absolute top-0 right-0 z-50" style={{ background: "none" }} size={32}>
+                <ActionIcon aria-label="Email actions" className=" !absolute top-0 right-0 z-50" style={{ background: "none" }} size={32}>
                     {hovered ? <IconDots size={18} strokeWidth={2.5} color="black" /> : null}
                 </ActionIcon>
             </Menu.Target>
@@ -677,7 +678,7 @@ function EmailItemMenu({
 
 function SidebarIcon({ isSidebarOpen, setIsSidebarOpen }: { isSidebarOpen: boolean; setIsSidebarOpen: SidebarSetter }) {
     return (
-        <ActionIcon c="gray.6" bg="none" size={45} className={"!absolute transition-transform top-4 left-4 z-50 " + (isSidebarOpen ? " translate-x-[1px]" : "translate-x-0 ")} onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
+        <ActionIcon aria-label={isSidebarOpen ? "Close saved emails" : "Open saved emails"} aria-expanded={isSidebarOpen} c="gray.6" bg="none" size={45} className={"!absolute transition-transform top-4 left-4 z-50 " + (isSidebarOpen ? " translate-x-[1px]" : "translate-x-0 ")} onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
             {isSidebarOpen ? <IconLayoutSidebarLeftCollapse width={30} height={30} /> : <IconLayoutSidebarLeftExpand width={30} height={30} />}
         </ActionIcon>
     );

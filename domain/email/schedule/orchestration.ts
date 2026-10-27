@@ -79,11 +79,15 @@ export async function loadScheduledEmailPage({
     const cacheKey = buildScheduleCacheKey(sessionOffset, searchQuery);
     const storageKey = getScheduleCacheStorageKey(cacheKey);
 
-    let data: ScheduleSuccessResponse["data"];
+    let data: ScheduleSuccessResponse["data"] | undefined;
 
     if (!refresh && storage.hasString(storageKey)) {
-        data = JSON.parse(storage.loadString(storageKey));
-    } else {
+        try {
+            const cached = JSON.parse(storage.loadString(storageKey));
+            if (cached.offset === sessionOffset && Number.isFinite(cached.totalEmails) && typeof cached.emails === "string" && Array.isArray(JSON.parse(cached.emails))) data = cached;
+        } catch { /* Replace damaged cache with the actual schedule response. */ }
+    }
+    if (!data) {
         const response = await fetchSchedule("/api/schedule?" + params.toString());
         const payload = await response.json();
 
@@ -92,7 +96,7 @@ export async function loadScheduledEmailPage({
         }
 
         data = payload.data;
-        storage.saveString(storageKey, JSON.stringify(data));
+        try { storage.saveString(storageKey, JSON.stringify(data)); } catch { /* Rendering does not depend on cache writes. */ }
     }
 
     return {

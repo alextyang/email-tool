@@ -5,7 +5,7 @@ export function parseStoredScheduleSearch(savedSearch: string | null | undefined
 
     try {
         const parsedSearch = JSON.parse(savedSearch);
-        return Array.isArray(parsedSearch) ? parsedSearch : [];
+        return Array.isArray(parsedSearch) ? parsedSearch.filter((value): value is string => typeof value === "string").map(value => value.trim()).filter(Boolean) : [];
     } catch {
         return [];
     }

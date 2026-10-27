@@ -20,7 +20,6 @@ import {
     getScheduleCacheKeys,
     loadScheduledEmailPage,
     restoreScheduleScrollTop,
-    shouldSkipSchedulePageLoad,
     SCHEDULE_SCROLL_KEY,
     SCHEDULE_SEARCH_KEY,
 } from "@/domain/email/schedule/orchestration";
@@ -62,7 +61,7 @@ export function loadStoredScheduleSearch(storage: ScheduleBrowserStorage) {
 }
 
 export function saveStoredScheduleSearch(storage: ScheduleBrowserStorage, searchQuery: string[] | null) {
-    storage.saveString(SCHEDULE_SEARCH_KEY, serializeScheduleSearch(searchQuery));
+    try { storage.saveString(SCHEDULE_SEARCH_KEY, serializeScheduleSearch(searchQuery)); } catch { /* Nonessential preference storage. */ }
 }
 
 export function loadHideFinishedPreference(storage: Pick<ScheduleBrowserStorage, "loadString">) {
@@ -73,177 +72,121 @@ export function saveHideFinishedPreference(
     storage: Pick<ScheduleBrowserStorage, "saveString">,
     hideFinished: boolean,
 ) {
-    storage.saveString("hideFinished", hideFinished ? "true" : "false");
+    try { storage.saveString("hideFinished", hideFinished ? "true" : "false"); } catch { /* Nonessential preference storage. */ }
 }
 
 export function clearStoredSchedulePages(storage: Pick<ScheduleBrowserStorage, "listKeys" | "removeItem">) {
     getScheduleCacheKeys(storage.listKeys()).forEach((key) => storage.removeItem(key));
 }
 
-// Own local storage, paging, and scroll state for the schedule screen.
+// Keep the last usable schedule while a refresh or a newer query is in flight.
 export function useScheduleBrowser(savedStates: Array<{ step: number; email?: Email }>) {
     const [loadedEmails, setLoadedEmails] = useState<ScheduledEmailRow[] | null>(null);
-    const totalEmails = useRef<number>(0);
+    const totalEmails = useRef(0);
     const isLoading = useRef(false);
-    const [sessionOffset, setSessionOffset] = useState<number>(0);
-    const [refresh, setRefresh] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+    const [sessionOffset, setSessionOffset] = useState(0);
+    const [revision, setRevision] = useState(0);
+    const refreshRequested = useRef(false);
     const loadedSessions = useRef<string[]>([]);
-    const inBoundary = useRef<boolean>(false);
     const ref = useRef<HTMLDivElement | null>(null);
-
+    const [initialScroll] = useState(() => restoreScheduleScrollTop(browserScheduleStorage.loadString(SCHEDULE_SCROLL_KEY)));
+    const restoreTarget = useRef(initialScroll);
     const [hideFinished, setHideFinished] = useState(() => loadHideFinishedPreference(browserScheduleStorage));
     const [searchQuery, setSearchQuery] = useState<string[]>(() => loadStoredScheduleSearch(browserScheduleStorage));
     const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
     const [createManual, setCreateManual] = useState(false);
 
-    useEffect(() => {
-        saveHideFinishedPreference(browserScheduleStorage, hideFinished);
-    }, [hideFinished]);
+    useEffect(() => { saveHideFinishedPreference(browserScheduleStorage, hideFinished); }, [hideFinished]);
 
     useEffect(() => {
-        async function fetchSchedule() {
-            if (refresh) {
-                setSessionOffset(0);
-                loadedSessions.current = [];
-                clearStoredSchedulePages(browserScheduleStorage);
-            }
-
-            saveStoredScheduleSearch(browserScheduleStorage, searchQuery);
-            const cacheKey = sessionOffset + "+" + (searchQuery?.join(",") ?? "");
-            if (shouldSkipSchedulePageLoad({
-                refresh,
-                isLoading: isLoading.current,
-                loadedPages: loadedSessions.current,
-                cacheKey,
-            })) {
-                return;
-            }
-
+        let cancelled = false;
+        const controller = new AbortController();
+        const refresh = refreshRequested.current;
+        const timeout = setTimeout(async () => {
+            const cacheKey = sessionOffset + "+" + searchQuery.join(",");
+            if (!refresh && loadedSessions.current.includes(cacheKey)) { isLoading.current = false; setLoading(false); return; }
             isLoading.current = true;
-
+            setLoading(true);
             try {
                 const page = await loadScheduledEmailPage({
-                    sessionOffset,
-                    refresh,
-                    searchQuery,
-                    storage: {
-                        hasString: browserScheduleStorage.hasString,
-                        loadString: browserScheduleStorage.loadString,
-                        saveString: browserScheduleStorage.saveString,
-                    },
-                    fetchSchedule: (input) => fetch(input),
-                    hydrateEmail: (email) => new Email(email.values, email),
+                    sessionOffset, refresh, searchQuery, storage: browserScheduleStorage,
+                    fetchSchedule: input => fetch(input, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) }),
+                    hydrateEmail: email => new Email(email.values, email),
                 });
-
+                if (cancelled) return;
                 loadedSessions.current = appendLoadedSchedulePage(loadedSessions.current, page.cacheKey);
                 totalEmails.current = page.totalEmails;
-                setLoadedEmails((prev) => {
-                    // Replace the current page slice to avoid duplicate rows.
-                    let emailsBefore = prev?.slice(0, page.data.offset) ?? [];
-                    if (page.data.offset === 0) {
-                        emailsBefore = [];
-                    }
-
-                    const emailsAfter = prev?.slice(page.data.offset + page.emails.length) ?? [];
-                    return emailsBefore.concat(page.emails, emailsAfter);
-                });
-
-                if (refresh) {
-                    setLastRefreshed(moment().toDate());
-                }
+                setLoadedEmails(previous => (page.data.offset === 0 ? [] : previous?.slice(0, page.data.offset) ?? []).concat(page.emails));
+                setError("");
+                if (refresh) setLastRefreshed(moment().toDate());
+                refreshRequested.current = false;
+            } catch {
+                if (!cancelled) setError("The schedule could not be updated. Previously loaded emails are still available.");
             } finally {
-                isLoading.current = false;
-                setRefresh(false);
+                if (!cancelled) { isLoading.current = false; setLoading(false); }
             }
-        }
-
-        const timeout = setTimeout(() => {
-            void fetchSchedule();
         }, 400);
-
-        return () => clearTimeout(timeout);
-    }, [refresh, searchQuery, sessionOffset]);
+        return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
+    }, [revision, searchQuery, sessionOffset]);
 
     const handleScroll = useCallback(() => {
-        if (!loadedEmails || !ref.current) return;
-
-        const clientHeight = ref.current.getBoundingClientRect().height;
-        const scrollTop = ref.current.scrollTop;
-        const scrollHeight = ref.current.scrollHeight;
-        browserScheduleStorage.saveString(SCHEDULE_SCROLL_KEY, String(scrollTop));
-
-        if (shouldRequestNextSchedulePage({ scrollTop, clientHeight, scrollHeight })) {
-            if (inBoundary.current || isLoading.current) return;
-
-            inBoundary.current = true;
-            setSessionOffset((prevCount) => getNextScheduleOffset(prevCount, totalEmails.current ?? 0));
-            return;
+        const viewport = ref.current;
+        if (!loadedEmails || !viewport || restoreTarget.current !== null) return;
+        try { browserScheduleStorage.saveString(SCHEDULE_SCROLL_KEY, String(viewport.scrollTop)); } catch { /* A cache failure must not block the list. */ }
+        if (!isLoading.current && loadedEmails.length < totalEmails.current && shouldRequestNextSchedulePage({
+            scrollTop: viewport.scrollTop, clientHeight: viewport.clientHeight, scrollHeight: viewport.scrollHeight,
+        })) {
+            isLoading.current = true;
+            setSessionOffset(previous => getNextScheduleOffset(previous, totalEmails.current));
         }
-
-        inBoundary.current = false;
     }, [loadedEmails]);
 
     useEffect(() => {
-        handleScroll();
-    }, [handleScroll]);
-
-    useEffect(() => {
-        const timeout = setTimeout(() => {
-            // Restore scroll after the list has rendered.
-            const scrollTop = restoreScheduleScrollTop(
-                browserScheduleStorage.loadString(SCHEDULE_SCROLL_KEY),
-            );
-            if (ref.current && scrollTop !== null) {
-                ref.current.scrollTo(0, scrollTop);
+        const frame = requestAnimationFrame(() => {
+            const viewport = ref.current;
+            if (!viewport || !loadedEmails) return;
+            const target = restoreTarget.current;
+            if (target !== null) {
+                viewport.scrollTo(0, target);
+                if (viewport.scrollHeight - viewport.clientHeight < target && loadedEmails.length < totalEmails.current) {
+                    if (!isLoading.current) {
+                        isLoading.current = true;
+                        setSessionOffset(previous => getNextScheduleOffset(previous, totalEmails.current));
+                    }
+                    return;
+                }
+                restoreTarget.current = null;
             }
-        }, 1000);
-
-        return () => clearTimeout(timeout);
-    }, [loadedEmails]);
+            handleScroll();
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [loadedEmails, loading, handleScroll, searchQuery]);
 
     const handleRefresh = useCallback(() => {
-        setLoadedEmails(null);
+        refreshRequested.current = true;
+        loadedSessions.current = [];
+        try { clearStoredSchedulePages(browserScheduleStorage); } catch { /* Refresh can bypass inaccessible cache storage. */ }
         setSessionOffset(0);
-        setRefresh(true);
+        setRevision(previous => previous + 1);
     }, []);
 
-    const handleSearch = useCallback((nextSearchQuery: string[]) => {
-        setSearchQuery(nextSearchQuery);
+    const handleSearch = useCallback((query: string[]) => {
+        saveStoredScheduleSearch(browserScheduleStorage, query);
+        restoreTarget.current = 0;
+        loadedSessions.current = [];
+        isLoading.current = true;
+        setLoading(true);
         setSessionOffset(0);
-        setLoadedEmails(null);
+        setSearchQuery(query);
     }, []);
 
-    const openManualCreator = useCallback(() => {
-        setCreateManual(true);
-    }, []);
-
-    const closeManualCreator = useCallback(() => {
-        setCreateManual(false);
-    }, []);
-
-    const manualEmails = useMemo(() => {
-        return getManualScheduleEntries(savedStates, loadedEmails, searchQuery ?? []);
-    }, [loadedEmails, savedStates, searchQuery]);
-
-    const sessionsByEmail = useMemo(() => {
-        if (!loadedEmails) return null;
-        return sortScheduleEntries(loadedEmails.concat(manualEmails));
-    }, [loadedEmails, manualEmails]);
-
+    const manualEmails = useMemo(() => getManualScheduleEntries(savedStates, loadedEmails, searchQuery), [loadedEmails, savedStates, searchQuery]);
+    const sessionsByEmail = useMemo(() => loadedEmails ? sortScheduleEntries(loadedEmails.concat(manualEmails)) : null, [loadedEmails, manualEmails]);
     return {
-        createManual,
-        closeManualCreator,
-        handleRefresh,
-        handleScroll,
-        handleSearch,
-        hideFinished,
-        lastRefreshed,
-        loadedEmails,
-        openManualCreator,
-        ref,
-        searchQuery,
-        sessionsByEmail,
-        setHideFinished,
-        totalEmails: totalEmails.current,
+        createManual, closeManualCreator: () => setCreateManual(false), openManualCreator: () => setCreateManual(true),
+        handleRefresh, handleScroll, handleSearch, hideFinished, lastRefreshed, loadedEmails, loading, error,
+        ref, searchQuery, sessionsByEmail, setHideFinished, totalEmails: totalEmails.current,
     };
 }

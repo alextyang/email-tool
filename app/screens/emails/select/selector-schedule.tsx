@@ -46,6 +46,8 @@ export function EmailSchedule() {
         sessionsByEmail,
         setHideFinished,
         totalEmails,
+        error,
+        loading,
     } = useScheduleBrowser(savedStates);
     return (
         <Flex align="center" justify="center" direction='column' className="relative w-full h-screen p-20" gap={20}>
@@ -68,15 +70,16 @@ export function EmailSchedule() {
 
                     <Flex direction='row' align='center' justify='start' w="100%" gap={15}>
                         <TagsInput variant="unstyled" placeholder="Filter" bg='gray.1' pl="5" pr="sm" className=" rounded-md overflow-hidden" leftSection={<IconSearch stroke={2} opacity={0.6} className=" mr-2" />} onChange={handleSearch} value={searchQuery ?? []} maw={256} classNames={{ pill: ' !bg-gray-300' }} tt='uppercase' />
-                        <ActionIcon variant="light" color='gray.5' w={36} h={36} onClick={handleRefresh}><IconRefresh size={24} /></ActionIcon>
-                        <ActionIcon variant="light" color='gray.5' w={36} h={36} onClick={() => setHideFinished(!hideFinished)}>{!hideFinished ? <IconRosetteDiscountCheck size={24} /> : <IconRosetteDiscountCheckOff size={24} />}</ActionIcon>
+                        <ActionIcon aria-label="Refresh schedule" variant="light" color='gray.5' w={36} h={36} onClick={handleRefresh}><IconRefresh size={24} /></ActionIcon>
+                        <ActionIcon aria-label={hideFinished ? "Show finished emails" : "Hide finished emails"} aria-pressed={hideFinished} variant="light" color='gray.5' w={36} h={36} onClick={() => setHideFinished(!hideFinished)}>{!hideFinished ? <IconRosetteDiscountCheck size={24} /> : <IconRosetteDiscountCheckOff size={24} />}</ActionIcon>
 
                         <Button variant="outline" color="blue" ml='auto' mr={16} onClick={openManualCreator} leftSection={<IconMailPlus size={20} strokeWidth={2.5} />} >Add Email</Button>
                     </Flex>
                     <Modal opened={createManual} onClose={closeManualCreator} classNames={{ content: " border-gray-200 rounded-xl w-96 bg-gray-50 border-1 p-3 overflow-visible", title: " !font-bold" }} styles={{ content: { minHeight: '32rem' } }} title='New Email' centered>
                         <EmailCreator />
                     </Modal>
-                    <ScrollArea className="max-w-full w-full overflow-x-hidden h-full " onBottomReached={handleScroll} scrollbars="y" viewportRef={ref} type="hover" >
+                    {error ? <Flex align="center" gap="sm"><Text c="red" size="sm" role="alert">{error}</Text><Button aria-label="Retry schedule" size="compact-xs" variant="light" onClick={handleRefresh}>Retry</Button></Flex> : loading && sessionsByEmail ? <Text size="xs" c="dimmed" role="status">Updating schedule…</Text> : null}
+                    <ScrollArea className="max-w-full w-full overflow-x-hidden h-full " onBottomReached={handleScroll} onScrollPositionChange={handleScroll} scrollbars="y" viewportRef={ref} type="hover" >
                         <Flex align="start" justify="start" direction='column' className="max-w-full w-full h-full " gap={15} pr={15} >
                             {sessionsByEmail ? sessionsByEmail.map((session, i) => {
                                 if ((!session.session || (session.session as Session).Program === undefined) && session.email) {
@@ -89,7 +92,7 @@ export function EmailSchedule() {
                                 return (
                                     <SessionEntry key={'s' + i} session={session.session} email={session.email} emailType={session.emailType ?? ''} hideFinished={hideFinished} />
                                 )
-                            }) : <Flex className="w-full min-h-96" justify="center" align="center"><TimedProgress seconds={15} /></Flex>}
+                            }) : !error ? <Flex className="w-full min-h-96" justify="center" align="center"><TimedProgress seconds={15} /></Flex> : null}
                         </Flex>
                         {sessionsByEmail && sessionsByEmail.length > 0 && sessionsByEmail.length < totalEmails ? <Loader className=" my-6 ml-auto mr-auto" color="blue" size="md" type="bars" /> : null}
                     </ScrollArea>
@@ -330,7 +333,7 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
     const button = (() => {
         const sharedProps = {
             h: 24,
-            onMouseUp: handleSubmit,
+            onClick: handleSubmit,
             variant: 'filled',
             color: '',
             px: 12,
@@ -354,7 +357,7 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
             return <Button {...sharedProps} pl={10} leftSection={<IconCheck size={16} strokeWidth={3} className=" -mr-0.5" />}>Done</Button>;
         if (emailStatus === 'Sent')
             return <Button {...sharedProps} pl={10} leftSection={<IconCheck size={16} strokeWidth={3} className=" -mr-0.5" />}>Done</Button>;
-        return <Button h={24} onMouseUp={handleSubmit}>Open</Button>;
+        return <Button h={24} onClick={handleSubmit}>Open</Button>;
     })();
 
 
@@ -396,7 +399,7 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
                 </>
             ) : null} */}
             {
-                savedStates && savedStates.length > 0 ? (
+                savedStates ? (
                     <>
                         <EmailMenu editorState={emailSave ?? { step: 1, email: email }} target={
                             <ActionIcon c={colorPill} bg='none' radius='sm' size={24} w={24} ml='auto' opacity={hovering ? 1 : 0} className=" transition-opacity duration-200 ease-in-out" >
@@ -410,7 +413,9 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
                         {needsNotionCard ? <ActionIcon
                             color={((STATUS_COLORS[emailStatus ?? 'Ready'][1] as string).split('.')[0] + '.6')}
                             size={24}
-                            onMouseUp={createCard}
+                            aria-label="Create Notion card"
+                            disabled={cardPending || notesPending || isStarting}
+                            onClick={createCard}
                         >
                             {
                                 !cardPending ?
@@ -421,7 +426,9 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
                         {needsCollabNotes ? <ActionIcon
                             color={((STATUS_COLORS[emailStatus ?? 'Ready'][1] as string).split('.')[0] + '.6')}
                             size={24}
-                            onMouseUp={createCollabNotes}
+                            aria-label="Create collaborative notes"
+                            disabled={notesPending || cardPending || isStarting}
+                            onClick={createCollabNotes}
                         >
                             {
                                 !notesPending ?

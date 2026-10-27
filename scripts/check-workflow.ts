@@ -90,10 +90,64 @@ async function main() {
         page.on("pageerror", error => console.error("Browser error:", error));
         page.on("dialog", dialog => void dialog.accept());
         await page.setViewport({ width: 1440, height: 1000 });
-        await page.evaluateOnNewDocument(value => {
+        const scheduleMode = process.env.CHECK_SCHEDULE;
+        let failRefresh = false;
+        let slowRequested = false;
+        if (scheduleMode) {
+            await page.evaluateOnNewDocument(value => {
+                if (!localStorage.getItem("scheduleScroll")) localStorage.setItem("scheduleScroll", value);
+            }, compressText("1500"));
+            await page.setRequestInterception(true);
+            page.on("request", async request => {
+                const url = new URL(request.url());
+                if (url.pathname !== "/api/schedule") { await request.continue(); return; }
+                const query = url.searchParams.get("searchQuery") ?? "";
+                if (query.includes("slow") && !query.includes("fast")) { slowRequested = true; await delay(1100); }
+                const marker = query.includes("fast") ? "Fast result" : query.includes("slow") ? "Slow result" : "";
+                const rows = Array.from({ length: marker ? 1 : 100 }, (_, index) => {
+                    const row = new Values();
+                    row.addDict({ "Email ID": index ? `Scheduled ${index}` : "Acceptance draft", "Email Name": marker || `Scheduled ${index}`, Program: "Research", "Email Type": marker || "Content", "Creation Type": "manual", "Send Date": new Date(Date.UTC(2030, 7, 12, 16, index)).toISOString() }, "email");
+                    return { email: new Email(row) };
+                });
+                try {
+                    await request.respond({ status: failRefresh && url.searchParams.get("refresh") === "true" ? 503 : 200, contentType: "application/json", body: JSON.stringify({ ok: !failRefresh, data: { emails: JSON.stringify(rows), offset: 0, totalEmails: rows.length } }) });
+                } catch { /* The current query may have cancelled this older request. */ }
+            });
+        } else await page.evaluateOnNewDocument(value => {
             if (!sessionStorage.getItem("currentEmail")) sessionStorage.setItem("currentEmail", value);
         }, compressText("Acceptance draft"));
         await page.goto(origin, { waitUntil: "domcontentloaded" });
+        if (scheduleMode) {
+            await page.waitForFunction(() => document.querySelectorAll("button").length > 95);
+            if (scheduleMode !== "keyboard") {
+                await page.waitForFunction(() => [...document.querySelectorAll(".mantine-ScrollArea-viewport")].some(node => node.scrollTop > 1400), { timeout: 3500 });
+                console.log("PASS: schedule restores its stored scroll position after loading");
+                failRefresh = true;
+                await page.click("button:has(svg.tabler-icon-refresh)");
+                await page.waitForFunction(() => [...document.querySelectorAll("[role=alert]")].some(node => /schedule/i.test(node.textContent ?? "")), { timeout: 3500 });
+                assert(await page.evaluate(() => document.querySelectorAll("button").length > 95), "Refresh failure must retain the loaded schedule");
+                failRefresh = false;
+                await page.click('button[aria-label="Retry schedule"]');
+                await page.waitForFunction(() => ![...document.querySelectorAll("[role=alert]")].some(node => /schedule/i.test(node.textContent ?? "")));
+                const search = await page.waitForSelector('input[placeholder="Filter"]');
+                assert(search); await search.type("slow"); await search.press("Enter");
+                for (let attempt = 0; !slowRequested && attempt < 100; attempt++) await delay(20);
+                assert(slowRequested, "The slow-filter request must have started");
+                await search.press("Backspace"); await search.type("fast"); await search.press("Enter");
+                await page.waitForFunction(() => document.body.innerText.includes("Fast result"), { timeout: 4000 });
+                await delay(1300);
+                assert(!await page.evaluate(() => document.body.innerText.includes("Slow result")), "An older schedule response cannot replace the current filter");
+                console.log("PASS: refresh failure retains rows; Retry works; stale filter results cannot win");
+                return;
+            }
+            await page.evaluate(() => { for (const node of document.querySelectorAll(".mantine-ScrollArea-viewport")) node.scrollTo(0, 0); });
+            failWrites = false;
+            const open = await page.waitForSelector('xpath/.//button[contains(., "Editing")]');
+            assert(open); await open.focus(); await page.keyboard.press("Enter");
+            await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Acceptance subject"), { timeout: 4000 });
+            console.log("PASS: schedule email activation works with the keyboard");
+            return;
+        }
         await page.waitForFunction(value => [...document.querySelectorAll("input, textarea")].some(input => (input as HTMLInputElement).value === value), {}, subject);
         const click = async (text: string) => {
             const button = await page.waitForSelector(`xpath/.//button[contains(., '${text}')]`);
