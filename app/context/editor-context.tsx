@@ -1,12 +1,9 @@
 "use client";
 
-import { EditorContext } from "@/domain/context";
-import { loadState } from "@/domain/email/save/saveData";
+import { EditorContext, type EditorTransitionGuard } from "@/domain/context";
+import { draftKey, loadState } from "@/domain/email/save/saveData";
 import { EditorState } from "@/domain/schema";
-import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
-
-const INITIAL_DELAY = 200;
-const LOAD_DELAY = 50;
+import { Dispatch, SetStateAction, useCallback, useRef, useState } from "react";
 
 const resolveNextEditorState = (
     dispatch: SetStateAction<EditorState>,
@@ -17,70 +14,48 @@ export function EditorStateProvider({ children }: { children: React.ReactNode })
     const [editorState, setEditorState] = useState<EditorState>({ step: 0 });
     const [isLoading, setIsLoading] = useState(false);
     const editorStateRef = useRef(editorState);
-    const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const generation = useRef(0);
+    const guard = useRef<EditorTransitionGuard>({});
 
-    useEffect(() => {
-        editorStateRef.current = editorState;
-    }, [editorState]);
-
-    const clearTimeouts = useCallback(() => {
-        if (transitionTimeoutRef.current) {
-            clearTimeout(transitionTimeoutRef.current);
-            transitionTimeoutRef.current = null;
-        }
-
-        if (loadingTimeoutRef.current) {
-            clearTimeout(loadingTimeoutRef.current);
-            loadingTimeoutRef.current = null;
+    const apply = useCallback(async (dispatch: SetStateAction<EditorState> | (() => Promise<EditorState>)) => {
+        const request = ++generation.current;
+        const current = editorStateRef.current;
+        try {
+            const resolved = resolveNextEditorState(dispatch as SetStateAction<EditorState>, current);
+            let next = resolved instanceof Promise ? await resolved : resolved;
+            if (request !== generation.current) return;
+            if (next.email?.isShortened) {
+                setIsLoading(true);
+                const full = await loadState(next.email.name ?? "");
+                if (!full) throw new Error("This email could not be loaded. The current draft is still open.");
+                next = full;
+            }
+            if (request !== generation.current) return;
+            const leaving = draftKey(current) !== draftKey(next) || current.step !== next.step;
+            if (leaving && guard.current.beforeChange && !await guard.current.beforeChange(current, next)) return;
+            if (request !== generation.current) return;
+            editorStateRef.current = next;
+            setEditorState(next);
+        } catch (error) {
+            if (request === generation.current) guard.current.onError?.(error);
+        } finally {
+            if (request === generation.current) setIsLoading(false);
         }
     }, []);
 
-    const completeLoadingWithDelay = useCallback(() => {
-        if (loadingTimeoutRef.current) {
-            clearTimeout(loadingTimeoutRef.current);
-        }
-
-        loadingTimeoutRef.current = setTimeout(() => {
-            setIsLoading(false);
-        }, LOAD_DELAY);
-    }, []);
-
-    const applyEditorStateChange = useCallback(async (dispatch: SetStateAction<EditorState>) => {
-        const newState = resolveNextEditorState(dispatch, editorStateRef.current);
-
-        if (!newState.email?.isShortened) {
-            setEditorState(newState);
-            return;
-        }
-
-        const fullState = await loadState(newState.email.name ?? "");
-        setEditorState(fullState ?? { step: 0 });
-    }, []);
-
-    const setEditorStateDelayed = useCallback((state: EditorState) => {
-        clearTimeouts();
-
+    const setEditorStateDelayed = useCallback((state: EditorState | (() => Promise<EditorState>)) => {
         setIsLoading(true);
-        transitionTimeoutRef.current = setTimeout(async () => {
-            await applyEditorStateChange(state);
-            completeLoadingWithDelay();
-        }, INITIAL_DELAY);
-    }, [applyEditorStateChange, clearTimeouts, completeLoadingWithDelay]);
-
-    useEffect(() => {
-        return () => {
-            clearTimeouts();
-        };
-    }, [clearTimeouts]);
+        void apply(state);
+    }, [apply]);
 
     return (
         <EditorContext.Provider
             value={[
                 editorState,
-                applyEditorStateChange as Dispatch<SetStateAction<EditorState>>,
+                apply as Dispatch<SetStateAction<EditorState>>,
                 isLoading,
                 setEditorStateDelayed,
+                guard,
             ]}
         >
             {children}

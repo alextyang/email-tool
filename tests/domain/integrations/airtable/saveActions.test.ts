@@ -79,7 +79,7 @@ test("saveStateToAirtable blocks remote writes in read-only mode", async (t) => 
         },
     }));
 
-    assert.deepEqual(result, { status: "failed", error: "Remote saving is disabled in read-only mode." });
+    assert.deepEqual(result, { status: "failed", error: "Remote saving is disabled in read-only mode.", readOnly: true });
 });
 
 test("deleteEmailStateRecord blocks remote deletes in read-only mode", async (t) => {

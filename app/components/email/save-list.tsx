@@ -4,7 +4,7 @@ import { PROGRAM_COLORS } from "@/config/app-settings";
 import { EditorContext, GlobalSettingsContext, MessageContext } from "@/domain/context";
 import { markEmailDone, markEmailIncomplete } from "@/domain/email/email-actions";
 import { shortenIdentifier } from "@/domain/email/identifiers/parsePrograms";
-import { SavedEmailsContext, saveScheduleOpen } from "@/domain/email/save/saveData";
+import { SavedEmailsContext } from "@/domain/email/save/saveData";
 import { getEmailFromSchedule } from "@/domain/email/schedule/scheduleActions";
 import { deleteCampaign, deleteTemplate } from "@/domain/integrations/active-campaign/api";
 import { createAutomationLink, createCampaignLink, createTemplateLink } from "@/domain/integrations/links";
@@ -240,7 +240,6 @@ function ScheduleButton({ isSidebarOpen }: { isSidebarOpen: boolean }) {
     const [editorState, setEditorState] = useContext(EditorContext);
 
     const handleOpenSchedule = () => {
-        saveScheduleOpen();
         setEditorState({ step: 0 });
     };
 
@@ -463,17 +462,10 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
         setNewlySelected(true);
         setSelectedEmail(details.emailId);
 
-        const loadedState = await loadEmail(details.emailId);
-        if (!loadedState) {
-            return;
-        }
-
-        setEditorStateDelayed({
-            ...loadedState,
-            email: {
-                ...loadedState.email,
-                values: new Values(loadedState.email?.values?.initialValues),
-            },
+        setEditorStateDelayed(async () => {
+            const loadedState = await loadEmail(details.emailId);
+            if (!loadedState) throw new Error("This draft could not be loaded. Retry without leaving the current email.");
+            return { ...loadedState, email: { ...loadedState.email, values: new Values(loadedState.email?.values?.initialValues) } };
         });
     };
 

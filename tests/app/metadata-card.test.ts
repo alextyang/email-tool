@@ -34,7 +34,7 @@ function renderReviewCard() {
             React.createElement(
                 EditorContext.Provider,
                 {
-                    value: [editorState, () => undefined, false, () => undefined],
+                    value: [editorState, () => undefined, false, () => undefined, { current: {} }],
                 },
                 React.createElement(EmailViewCard),
             ),

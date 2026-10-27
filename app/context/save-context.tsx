@@ -2,295 +2,165 @@
 
 import { REMOTE_SAVE_INTERVAL, REVIEW_PASSIVE_REFRESH_INTERVAL } from "@/config/save-settings";
 import { EditorContext } from "@/domain/context";
-import { SavedEmailsContext, deleteState, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveEditorDraft, saveState } from "@/domain/email/save/saveData";
+import { SavedEmailsContext, deleteState, draftKey, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveEditorDraft, saveScheduleOpen, saveState } from "@/domain/email/save/saveData";
 import { EditorState, Saves } from "@/domain/schema";
 import { Button, Flex, Loader, Text } from "@mantine/core";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
-const DEBUG = true;
-const SAVE_STATUS_CLEAR_DELAY = 4000;
-type SaveStatus = "" | "Loading..." | "Loaded" | "..." | "Saving..." | "Saved" | "Save failed";
-
-const debugLog = (...args: unknown[]) => {
-    if (DEBUG) {
-        console.log(...args);
-    }
-};
-
 export function SaveContextProvider({ children }: { children: React.ReactNode }) {
-    const [editorState, setEditorState] = useContext(EditorContext);
-    const lastEditorState = useRef<EditorState | undefined>(undefined);
-
+    const [editorState, setEditorState, , , transitionGuard] = useContext(EditorContext);
+    const current = useRef(editorState);
+    current.current = editorState;
     const [saves, setSaves] = useState<Saves>([]);
-    const savesRef = useRef<Saves>([]);
-
-    const remoteTimeoutId = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const refreshReviewsTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const clearSaveStatusTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+    const savesRef = useRef(saves);
     const [isLoading, setIsLoading] = useState(true);
-    const [saveStatus, setSaveStatus] = useState<SaveStatus>("");
+    const [saveStatus, setSaveStatus] = useState("");
     const [saveError, setSaveError] = useState<string>();
+    const confirmedVersion = useRef("");
 
     const reportSaveFailure = useCallback((error: unknown) => {
-        if (clearSaveStatusTimeout.current) clearTimeout(clearSaveStatusTimeout.current);
         setSaveStatus("Save failed");
         setSaveError(error instanceof Error ? error.message : "Saving failed. Your edits are still open; retry saving.");
     }, []);
 
-    const updateSaveStatus = useCallback((status: SaveStatus) => {
-        setSaveStatus(status);
+    const mergeSaved = useCallback((state: EditorState) => {
+        const index = savesRef.current.findIndex(save => draftKey(save) === draftKey(state));
+        const next = [...savesRef.current];
+        if (index < 0) next.push(state);
+        else next[index] = state;
+        savesRef.current = next;
+        setSaves(next);
     }, []);
 
-    const scheduleSaveStatusClear = useCallback(() => {
-        if (clearSaveStatusTimeout.current) {
-            clearTimeout(clearSaveStatusTimeout.current);
-        }
-
-        clearSaveStatusTimeout.current = setTimeout(() => {
-            setSaveStatus("");
-        }, SAVE_STATUS_CLEAR_DELAY);
-    }, []);
-
-    const warnUnsavedChanges = useCallback((e: BeforeUnloadEvent) => {
-        debugLog("[SAVE] Before unload, saving state:", editorState);
-        e.preventDefault();
-        e.returnValue = "";
-    }, [editorState]);
-
-    const handleSaveEdit = useCallback(async (editedState: EditorState | undefined) => {
-        const id = editedState?.email?.name ?? editedState?.email?.airtableId;
-        if (!id || !editedState) return false;
-
-        debugLog("[SAVE] Saving email:", id, "with state:", editedState);
-        if (editedState.email?.isShortened) {
-            const fullState = await loadState(id);
-            debugLog("[SAVE] Loading email:", id, "to edit with state:", fullState);
-
-            if (!fullState) return false;
-            editedState = {
-                ...fullState,
-                ...editedState,
-                email: {
-                    ...fullState.email,
-                    ...editedState.email,
-                    airtableId: fullState.email?.airtableId,
-                    name: fullState.email?.name,
-                    values: fullState.email?.values,
-                    isShortened: false,
-                }
-            };
-        }
-
-        try {
-            const newSaves = await saveState(editedState, savesRef.current, false);
-            if (!newSaves) throw new Error("The draft could not be saved.");
-            setSaves(newSaves);
-            if (editorState.email?.name === id || editorState.email?.airtableId === id) {
-                setEditorState(editedState);
-            }
+    const persist = useCallback(async (state: EditorState, recoveryStep = state.step) => {
+        const result = await saveState(state, savesRef.current, false, recoveryStep);
+        const saved = result?.find(save => draftKey(save) === draftKey(state));
+        if (!saved) throw new Error("The draft could not be saved. Keep it open and retry.");
+        mergeSaved(saved);
+        if (JSON.stringify(current.current) === JSON.stringify(state)) {
+            confirmedVersion.current = JSON.stringify(state);
             setSaveError(undefined);
-            updateSaveStatus("Saved");
-            scheduleSaveStatusClear();
+            setSaveStatus("Saved");
+        }
+        return saved;
+    }, [mergeSaved]);
+
+    const handleSaveEdit = useCallback(async (state?: EditorState) => {
+        if (!state?.email?.name) return false;
+        const active = current.current;
+        try {
+            if (state.email.isShortened) {
+                const full = await loadState(state.email.name);
+                if (!full?.email) throw new Error("The full draft could not be loaded for saving.");
+                state = { ...full, ...state, email: { ...full.email, ...state.email, values: full.email.values, isShortened: false } };
+            }
+            const saved = await persist(state);
+            if (current.current === active && draftKey(active) === draftKey(saved) && JSON.stringify(active) !== JSON.stringify(saved)) setEditorState(saved);
             return true;
         } catch (error) {
-            reportSaveFailure(error);
+            if (draftKey(current.current) === draftKey(state)) reportSaveFailure(error);
             return false;
         }
-    }, [editorState, setEditorState, reportSaveFailure, scheduleSaveStatusClear, updateSaveStatus]);
+    }, [persist, reportSaveFailure, setEditorState]);
 
-    const persistReviewedSaves = useCallback(async (reviewedSaveIds: Array<string | undefined>) => {
-        await Promise.all(
-            reviewedSaveIds.map(async (id) => {
-                if (!id) return;
+    useEffect(() => {
+        transitionGuard.current = {
+            onError: reportSaveFailure,
+            beforeChange: async (previous, next) => {
+                if (!previous.email || previous.step === 0) return true;
+                const advancing = draftKey(previous) === draftKey(next) && next.step > previous.step;
+                const state = advancing ? next : previous;
+                try {
+                    await persist(state, previous.step);
+                } catch (error) {
+                    if (!(error instanceof Error && "readOnly" in error && error.readOnly)) {
+                        if (current.current === previous) reportSaveFailure(error);
+                        return false;
+                    }
+                    // Evaluation mode keeps a local draft without claiming a remote save.
+                    setSaveError("Read-only mode: draft kept locally; remote changes are disabled.");
+                }
+                if (next.step === 0) await saveScheduleOpen();
+                else saveEditorDraft(next);
+                return true;
+            },
+        };
+        return () => { transitionGuard.current = {}; };
+    }, [persist, reportSaveFailure, transitionGuard]);
 
-                const fullSave = await loadState(id);
-                if (!fullSave) return;
-
-                await handleSaveEdit({
-                    ...fullSave,
-                    email: {
-                        ...fullSave.email,
-                        isReviewed: true,
-                    },
-                });
-            }),
-        );
-    }, [handleSaveEdit]);
-
-    const refreshReviewedSaves = useCallback(async (delay: number = REVIEW_PASSIVE_REFRESH_INTERVAL) => {
-        if (refreshReviewsTimeout.current) {
-            clearTimeout(refreshReviewsTimeout.current);
-        }
-
-        refreshReviewsTimeout.current = setTimeout(async () => {
-            debugLog("[SAVE] Refreshing reviews...", savesRef.current);
-            const reviewedSaveIds = await markReviewedEmails(savesRef.current);
-            if (reviewedSaveIds?.length) {
-                await persistReviewedSaves(reviewedSaveIds);
+    useEffect(() => {
+        let cancelled = false;
+        const initial = current.current;
+        void recoverCurrentEditorState().then(state => {
+            if (!cancelled && current.current === initial) setEditorState(state);
+        }).catch(reportSaveFailure).finally(() => { if (!cancelled) setIsLoading(false); });
+        void loadAllRemotely().then(next => {
+            if (!cancelled) {
+                savesRef.current = next;
+                setSaves(next);
             }
-        }, delay);
-    }, [persistReviewedSaves]);
-
-    // Load last editor state on load
-    useEffect(() => {
-        const recoverState = async () => {
-            // Resume email state on load
-            setIsLoading(true);
-
-            const state = await recoverCurrentEditorState();
-            setEditorState(state ?? { step: 0 });
-
-            setIsLoading(false);
-        }
-
-        // Download all saves on load
-        const loadSaves = async () => {
-            updateSaveStatus("Loading...");
-            const nextSaves = await loadAllRemotely();
-            setSaves(nextSaves);
-            updateSaveStatus("Loaded");
-            scheduleSaveStatusClear();
-        };
-
-        loadSaves();
-        recoverState();
-    }, [scheduleSaveStatusClear, setEditorState, updateSaveStatus]);
+        }).catch(reportSaveFailure);
+        return () => { cancelled = true; };
+    }, [reportSaveFailure, setEditorState]);
 
     useEffect(() => {
-        savesRef.current = saves;
-    }, [saves]);
-
-    useEffect(() => {
-        const handleReviewRefresh = () => {
-            void refreshReviewedSaves();
+        let timer: ReturnType<typeof setTimeout>;
+        const refresh = () => {
+            clearTimeout(timer);
+            timer = setTimeout(async () => {
+                try {
+                    for (const id of await markReviewedEmails(savesRef.current)) {
+                        if (!id) continue;
+                        const state = await loadState(id);
+                        if (state) await handleSaveEdit({ ...state, email: { ...state.email, isReviewed: true } });
+                    }
+                } catch (error) { reportSaveFailure(error); }
+            }, REVIEW_PASSIVE_REFRESH_INTERVAL);
         };
+        window.addEventListener("focus", refresh);
+        return () => { clearTimeout(timer); window.removeEventListener("focus", refresh); };
+    }, [handleSaveEdit, reportSaveFailure]);
 
-        window.addEventListener('focus', handleReviewRefresh);
-        window.addEventListener('load', handleReviewRefresh);
-
-        return () => {
-            if (refreshReviewsTimeout.current) {
-                clearTimeout(refreshReviewsTimeout.current);
-            }
-
-            window.removeEventListener("focus", handleReviewRefresh);
-            window.removeEventListener("load", handleReviewRefresh);
-        };
-    }, [refreshReviewedSaves]);
-
-    // auto-save on edit
     useEffect(() => {
         if (!editorState.email || editorState.step === 0) return;
-        setSaveStatus((previousStatus) => (previousStatus === "Loading..." ? "Loading..." : "..."));
+        if (JSON.stringify(editorState) === confirmedVersion.current) return;
+        setSaveStatus("...");
         if (!saveEditorDraft(editorState)) reportSaveFailure(new Error("Local draft backup is unavailable. Keep this tab open until the remote save is confirmed."));
-        window.addEventListener("beforeunload", warnUnsavedChanges);
-
-        if (remoteTimeoutId.current) {
-            clearTimeout(remoteTimeoutId.current);
-        }
-
-        remoteTimeoutId.current = setTimeout(async () => {
-            updateSaveStatus("Saving...");
-
-            try {
-                const newSaves = await saveState(editorState, savesRef.current, true);
-                if (!newSaves) throw new Error("The draft could not be saved.");
-                setSaves(newSaves);
-                setSaveError(undefined);
-                updateSaveStatus("Saved");
-                window.removeEventListener("beforeunload", warnUnsavedChanges);
-                scheduleSaveStatusClear();
-            } catch (error) {
-                reportSaveFailure(error);
-            }
+        const timer = setTimeout(() => {
+            setSaveStatus("Saving...");
+            void persist(editorState).catch(error => { if (current.current === editorState) reportSaveFailure(error); });
         }, REMOTE_SAVE_INTERVAL);
+        return () => clearTimeout(timer);
+    }, [editorState, persist, reportSaveFailure]);
 
-        if (lastEditorState.current?.email?.name !== editorState.email?.name) {
-            debugLog("[SAVE] Saving old email during switch:", lastEditorState.current);
-            void handleSaveEdit(lastEditorState.current);
-        }
-
-        lastEditorState.current = editorState;
-
-        return () => {
-            if (remoteTimeoutId.current) {
-                clearTimeout(remoteTimeoutId.current);
-            }
-
-            window.removeEventListener("beforeunload", warnUnsavedChanges);
+    useEffect(() => {
+        const warn = (event: BeforeUnloadEvent) => {
+            if (!current.current.email || JSON.stringify(current.current) === confirmedVersion.current) return;
+            event.preventDefault();
+            event.returnValue = "";
         };
-    }, [editorState, handleSaveEdit, reportSaveFailure, scheduleSaveStatusClear, updateSaveStatus, warnUnsavedChanges]);
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, []);
 
     const handleEmailDelete = async (id?: string) => {
         if (!id) return false;
-
-        await new Promise((resolve) => setTimeout(resolve, REMOTE_SAVE_INTERVAL));
-
-        updateSaveStatus("Saving...");
-
-        debugLog("[SAVE] Deleting email:", id, "from state:", editorState);
-        if (id === editorState.email?.name) {
-            const matchingEmail = savesRef.current.find((email) => email.email?.name === id);
-            id = matchingEmail?.email?.airtableId ?? "";
-        }
-
-        if (id === editorState.email?.airtableId) {
-            debugLog("[SAVE] Deleting current email, resetting editor", editorState.email?.name);
-            lastEditorState.current = undefined;
-            setEditorState({ step: 0 });
-        }
-
-        const newSaves = await deleteState(savesRef.current, id);
-        if (newSaves) {
-            setSaves(newSaves);
-        }
-
-        updateSaveStatus("Saved");
-        scheduleSaveStatusClear();
-
-        return newSaves !== undefined;
+        const result = await deleteState(savesRef.current, id);
+        if (!result) return false;
+        savesRef.current = result;
+        setSaves(result);
+        return true;
     };
-
-    const handleEmailLoad = async (id: string | undefined) => {
-        if (!id) return undefined;
-
-        return await loadState(id);
-    };
-
-    useEffect(() => {
-        return () => {
-            if (clearSaveStatusTimeout.current) {
-                clearTimeout(clearSaveStatusTimeout.current);
-            }
-
-            if (remoteTimeoutId.current) {
-                clearTimeout(remoteTimeoutId.current);
-            }
-        };
-    }, []);
 
     return (
-        <SavedEmailsContext.Provider value={[saves, handleEmailLoad, handleEmailDelete, handleSaveEdit]}>
-            {
-                isLoading ?
-                    (
-                        <Flex className="absolute top-0 left-0 right-0 bottom-0 z-50 backdrop-blur-xl" align={"center"} justify="center">
-                            <Loader size="lg" color="gray" variant="lines" />
-                        </Flex>
-                    )
-                    :
-                    <>
-                        {children}
-                        <Flex className="absolute bottom-5 right-5 p-0" gap="xs" align="center" maw={420}>
-                            <Text c={saveError ? "red" : "dimmed"} size="sm" role={saveError ? "alert" : "status"}>
-                                {saveError ?? saveStatus}
-                            </Text>
-                            {saveError ? <Button size="compact-xs" variant="light" onClick={() => void handleSaveEdit(editorState)}>Retry save</Button> : null}
-                        </Flex>
-                    </>
-            }
+        <SavedEmailsContext.Provider value={[saves, async id => id ? loadState(id) : undefined, handleEmailDelete, handleSaveEdit]}>
+            {isLoading ? <Flex className="absolute inset-0 z-50 backdrop-blur-xl" align="center" justify="center"><Loader size="lg" color="gray" variant="lines" /></Flex> : <>
+                {children}
+                <Flex className="absolute bottom-5 right-5 p-0" gap="xs" align="center" maw={420}>
+                    <Text c={saveError ? "red" : "dimmed"} size="sm" role={saveError ? "alert" : "status"}>{saveError ?? saveStatus}</Text>
+                    {saveError && editorState.email ? <Button size="compact-xs" variant="light" onClick={() => void handleSaveEdit(current.current)}>Retry save</Button> : null}
+                </Flex>
+            </>}
         </SavedEmailsContext.Provider>
     );
-
 }

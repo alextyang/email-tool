@@ -21,7 +21,7 @@ type AirtableEmailResponse = {
 
 export type AirtableSaveResult =
     | { status: "confirmed"; id: string }
-    | { status: "failed" | "unknown"; error: string };
+    | { status: "failed" | "unknown"; error: string; readOnly?: boolean };
 
 /** Load all saved emails from Airtable. */
 export async function loadAirtableSaves(): Promise<Saves> {
@@ -63,7 +63,7 @@ export async function saveStateToAirtable(stateStr: string): Promise<AirtableSav
     if (state?.email?.isShortened) throw new Error('Cannot save shortened email state.');
     if (isRemoteReadOnlyMode()) {
         warnRemoteMutationBlocked(`save email state ${state.email.name ?? state.email.airtableId ?? "unknown"}`);
-        return { status: "failed", error: "Remote saving is disabled in read-only mode." };
+        return { status: "failed", error: "Remote saving is disabled in read-only mode.", readOnly: true };
     }
     let dispatched = false;
     let creating = false;

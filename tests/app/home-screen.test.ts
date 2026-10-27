@@ -24,7 +24,7 @@ function renderHomeScreen(step: number, isLoading: boolean = false) {
             React.createElement(
                 EditorContext.Provider,
                 {
-                    value: [editorState, () => undefined, isLoading, () => undefined],
+                    value: [editorState, () => undefined, isLoading, () => undefined, { current: {} }],
                 },
                 React.createElement(HomeScreen, {
                     MenuWrapper,

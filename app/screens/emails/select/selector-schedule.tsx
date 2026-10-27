@@ -266,8 +266,7 @@ function EmailEntry({ email, hideFinished }: { email: Email, hideFinished?: bool
     const handleSubmit = async () => {
         setIsStarting(true);
         try {
-            const nextState = await startScheduleEmailEntry(email, emailSave);
-            setEditorStateDelayed(nextState);
+            setEditorStateDelayed(() => startScheduleEmailEntry(email, emailSave));
         } finally {
             setIsStarting(false);
         }

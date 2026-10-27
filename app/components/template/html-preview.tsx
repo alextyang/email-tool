@@ -26,6 +26,8 @@ export function TemplateView({ setVariables, className, showToggle }: { setVaria
     }, [editorState.email?.templateHTML]);
 
     useEffect(() => {
+        let cancelled = false;
+        const requestedEmail = editorState.email;
         const fetchTemplate = async () => {
             const nextValues = new Values(values.initialValues);
             const templateObject = nextValues.getValueObj("template");
@@ -39,7 +41,8 @@ export function TemplateView({ setVariables, className, showToggle }: { setVaria
 
             try {
                 await templateValue.populateRemote(values);
-                setEditorState((prev) => ({
+                if (cancelled) return;
+                setEditorState((prev) => prev.email !== requestedEmail ? prev : ({
                     ...prev,
                     email: {
                         ...prev.email,
@@ -48,7 +51,8 @@ export function TemplateView({ setVariables, className, showToggle }: { setVaria
                     },
                 }));
             } catch {
-                setEditorState((prev) => ({
+                if (cancelled) return;
+                setEditorState((prev) => prev.email !== requestedEmail ? prev : ({
                     ...prev,
                     email: {
                         ...prev.email,
@@ -66,7 +70,8 @@ export function TemplateView({ setVariables, className, showToggle }: { setVaria
             setFilledTemplate("");
             fetchTemplate();
         }
-    }, [activeTemplate, setEditorState, values, editorState.email?.referenceDocURL, editorState.email?.notionURL]);
+        return () => { cancelled = true; };
+    }, [activeTemplate, setEditorState, values, editorState.email]);
 
     useEffect(() => {
         if (waitingTimeout.current) {

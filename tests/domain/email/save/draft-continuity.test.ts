@@ -64,3 +64,36 @@ test("two edits cannot be persisted in reverse order", async (t) => {
         assert.equal(remoteHTML, "latest");
     });
 });
+
+test("an unknown first create survives reload and cannot create a second record on a query miss", async (t) => {
+    const { saveState, recoverCurrentEditorState } = await import("../../../../domain/email/save/saveData");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: storage(), sessionStorage: storage() } });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+    let createdData = "";
+    let creations = 0;
+    let visible = false;
+    await withProviderLoopback(async (request, response) => {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        response.setHeader("content-type", "application/json");
+        if (request.method === "POST") {
+            creations++;
+            createdData = JSON.parse(body).records[0].fields.Data;
+            response.writeHead(503);
+            response.end('{"error":{"message":"lost response after create"}}');
+            return;
+        }
+        response.end(JSON.stringify({ records: visible && createdData ? [{ id: "rec_created", fields: { "Email ID": "New draft", Data: createdData } }] : [] }));
+    }, async () => {
+        const state = { step: 1, email: { name: "New draft", uuid: "unknown-new-draft", HTML: "Keep this" } };
+        await assert.rejects(saveState(state, []));
+        const reloaded = await recoverCurrentEditorState();
+        assert.equal(reloaded.email?.HTML, "Keep this");
+        await assert.rejects(saveState(reloaded, []), /unknown|inspect/i);
+        assert.equal(creations, 1);
+        visible = true;
+        const confirmed = await saveState(reloaded, []);
+        assert.equal(confirmed?.[0].email?.airtableId, "rec_created");
+        assert.equal(creations, 1);
+    });
+});

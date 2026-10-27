@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { createServer as createPortServer } from "node:net";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import puppeteer, { type Browser } from "puppeteer";
+import { compressText } from "../domain/values/compression";
+import { AT_EMAIL_TABLE } from "../config/save-settings";
+import { Values } from "../domain/values/valueCollection";
+import { Email, type EditorState } from "../domain/schema";
+
+async function main() {
+    const subject = "Acceptance subject";
+    const values = {
+        "Email ID": "Acceptance draft", "Email Name": "Acceptance draft", Program: "Research",
+        "Creation Type": "manual", "Email Type": "Content", "Send Date": "2030-08-12T16:00:00Z",
+        Subject: subject, "Send Type": "CAMPAIGN", Template: "./templates/workshop/content.html",
+    };
+    const fixtureValues = new Values();
+    fixtureValues.addDict(values, "user");
+    let remoteState: EditorState = {
+        step: 1,
+        email: new Email(undefined, { name: "Acceptance draft", uuid: "browser-draft", airtableId: "rec_acceptance", template: values.Template,
+            templateHTML: `<html><body><p>{Subject}</p>${"<p>Fixture email body</p>".repeat(5)}</body></html>`, values: fixtureValues }),
+    };
+    let failWrites = true;
+    const provider = createServer(async (request, response) => {
+        let body = "";
+        for await (const chunk of request) body += chunk;
+        response.setHeader("content-type", "application/json");
+        if (request.method === "PATCH" || request.method === "POST") {
+            if (failWrites) { response.writeHead(503); response.end('{"error":{"message":"fixture unavailable"}}'); return; }
+            const { decompressText } = await import("../domain/values/compression");
+            const record = JSON.parse(body).records[0];
+            remoteState = JSON.parse(decompressText(record.fields.Data));
+        }
+        response.end(JSON.stringify({ records: request.url?.includes(AT_EMAIL_TABLE) ? [{ id: "rec_acceptance", fields: { "Email ID": "Acceptance draft", Data: compressText(JSON.stringify(remoteState)) } }] : [] }));
+    });
+    await new Promise<void>(done => provider.listen(0, "127.0.0.1", done));
+    const address = provider.address();
+    assert(address && typeof address !== "string");
+    const portServer = createPortServer();
+    await new Promise<void>(done => portServer.listen(0, "127.0.0.1", done));
+    const appAddress = portServer.address();
+    assert(appAddress && typeof appAddress !== "string");
+    const port = appAddress.port;
+    await new Promise<void>(done => portServer.close(() => done()));
+    const child = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "dev", "-p", String(port)], {
+        env: { ...process.env, NODE_ENV: "development", NODE_OPTIONS: `--require="${resolve("tests/helpers/provider-preload.cjs")}"`,
+            EMAIL_TEST_PROVIDER: `http://127.0.0.1:${address.port}`, EMAIL_TOOL_REMOTE_READ_ONLY: "false",
+            AIRTABLE_READ_API_KEY: "fixture-only", ACTIVECAMPAIGN_API_KEY: "fixture-only", NOTION_TOKEN: "fixture-only", GOOGLE_CLIENT_SECRET: "fixture-only" },
+        stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.on("data", data => process.stdout.write(data));
+    child.stderr.on("data", data => process.stderr.write(data));
+    let browser: Browser | undefined;
+    try {
+        const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+        browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROME_PATH ?? (existsSync(chrome) ? chrome : undefined), args: ["--no-sandbox"] });
+        const origin = `http://127.0.0.1:${port}`;
+        for (let attempt = 0; ; attempt++) {
+            if (child.exitCode !== null) throw Error(`Development server exited: ${child.exitCode}`);
+            try { if ((await fetch(origin, { signal: AbortSignal.timeout(30_000) })).ok) break; } catch { /* starting */ }
+            if (attempt > 100) throw Error("Development server did not start");
+            await delay(200);
+        }
+        const page = await browser.newPage();
+        page.on("pageerror", error => console.error("Browser error:", error));
+        page.on("dialog", dialog => void dialog.accept());
+        await page.setViewport({ width: 1440, height: 1000 });
+        await page.evaluateOnNewDocument(value => {
+            if (!sessionStorage.getItem("currentEmail")) sessionStorage.setItem("currentEmail", value);
+        }, compressText("Acceptance draft"));
+        await page.goto(origin, { waitUntil: "domcontentloaded" });
+        await page.waitForFunction(value => [...document.querySelectorAll("input, textarea")].some(input => (input as HTMLInputElement).value === value), {}, subject);
+        const inputs = await page.$$("textarea");
+        let edited = false;
+        for (const input of inputs) {
+            if (await input.evaluate(node => node.value) !== subject) continue;
+            await input.click({ clickCount: 3 });
+            await input.press("Backspace");
+            await input.type("Latest edit");
+            edited = true;
+            break;
+        }
+        assert(edited, "Subject input must be editable");
+        await page.waitForFunction(() => Boolean(localStorage.getItem("emailDraft:browser-draft")));
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Latest edit"));
+        console.log("PASS: reload before remote save restores the edited subject");
+        const click = async (text: string) => {
+            const button = await page.waitForSelector(`xpath/.//button[contains(., '${text}')]`);
+            assert(button); await button.click();
+        };
+        await click("Return to Schedule");
+        await page.waitForFunction(() => [...document.querySelectorAll("[role=alert]")].some(node => /save|saving/i.test(node.textContent ?? "")), { timeout: 4000 });
+        assert(await page.evaluate(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Latest edit")), "Failed navigation save must leave the edited draft open");
+        failWrites = false;
+        await click("Retry save");
+        await page.waitForFunction(() => [...document.querySelectorAll("[role=status]")].some(node => node.textContent === "Saved"));
+        await click("Return to Schedule");
+        await page.waitForFunction(() => [...document.querySelectorAll("button")].some(node => node.textContent?.includes("Add Email")));
+        assert.equal(new Values(remoteState.email?.values?.initialValues).getCurrentValue("Subject"), "Latest edit");
+        console.log("PASS: failed save blocks navigation; confirmed retry preserves the latest remote content");
+    } finally {
+        await browser?.close();
+        if (child.exitCode === null) {
+            child.kill("SIGTERM");
+            await new Promise<void>(done => child.once("exit", () => done()));
+        }
+        provider.closeAllConnections();
+        await new Promise<void>(done => provider.close(() => done()));
+    }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

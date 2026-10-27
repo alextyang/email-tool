@@ -15,7 +15,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 3. [x] Fix program template/segment settings and one-session weekly subjects.
 4. [x] Preserve date instants and complete calendar comparisons.
 5. [x] Make save failures truthful; preserve local drafts and serialize saves.
-6. [ ] Flush on navigation and reject stale load/refresh completions.
+6. [x] Flush on navigation and reject stale load/refresh completions.
 7. [ ] Preserve selected manual/variation targets; validate content approval.
 8. [ ] Confirm provider deletion before clearing IDs in every caller.
 9. [ ] Bound provider requests; guard/reconcile uncertain Google copies.
@@ -57,6 +57,13 @@ intent is retained locally on unknown outcomes and reconciles before another
 create; UI navigation/async fences are still step 6.
 
 ## [PENDING]
+
+Step 6: rendered Chromium/Next acceptance first reproduced abandoned navigation;
+it now proves pending-edit reload, failed-save navigation blocking, Retry and
+confirmed schedule return against a local HTTP provider. Unknown-create reload
+also has a real HTTP regression (no second POST). Full suite 120/120; typecheck
+and lint pass (`07-*`). Selection requests reserve their identity before loading;
+late template/refresh results cannot replace a subsequently edited email.
 
 None outside the active outcome. Historical refactor suggestions below are not
 authorized additions to this minimal-fix series.

@@ -111,7 +111,7 @@ export function ValueReview() {
         if (nextEmail) {
             setEditorState((prev) => ({
                 ...prev,
-                email: mergeReviewEmailState(prev.email, nextEmail),
+                email: prev.email === editorState.email ? mergeReviewEmailState(prev.email, nextEmail) : prev.email,
             }));
         }
 
