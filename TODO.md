@@ -14,7 +14,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 2. [x] Hydrate preliminary schedule emails, preserving saved metadata and links.
 3. [x] Fix program template/segment settings and one-session weekly subjects.
 4. [x] Preserve date instants and complete calendar comparisons.
-5. [ ] Make save failures truthful; preserve local drafts and serialize saves.
+5. [x] Make save failures truthful; preserve local drafts and serialize saves.
 6. [ ] Flush on navigation and reject stale load/refresh completions.
 7. [ ] Preserve selected manual/variation targets; validate content approval.
 8. [ ] Confirm provider deletion before clearing IDs in every caller.
@@ -49,6 +49,12 @@ Step 5a: actual HTTP failure/malformed/confirmed save tests failed against main,
 then passed with explicit server results and caller error/retry handling. Full
 suite 117/117; lint/typecheck pass (`05-*`). Draft recovery and queueing remain
 the next independent commit in step 5.
+
+Step 5b: real HTTP acceptance tests first reproduced a lost pending draft and
+reverse-order writes. Immediate local backups and per-draft serialization now
+pass; complete suite 119/119 in LA and UTC, lint/typecheck pass (`06-*`). New-save
+intent is retained locally on unknown outcomes and reconciles before another
+create; UI navigation/async fences are still step 6.
 
 ## [PENDING]
 

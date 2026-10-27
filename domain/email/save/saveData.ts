@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import { loadStringFromSessionStorage, saveStringToSessionStorage } from "../../browser/localStorage";
+import { loadStringFromLocalStorage, loadStringFromSessionStorage, removeStringFromLocalStorage, saveStringToLocalStorage, saveStringToSessionStorage } from "../../browser/localStorage";
 import { deleteEmailStateRecord, listReviewedEmails, loadAirtableSave, loadAirtableSaves, saveStateToAirtable } from "../../integrations/airtable/saveActions";
 import { EditorState, Email, Saves } from "../../schema";
 
@@ -14,6 +14,30 @@ const noopDeleteSaveById: DeleteSaveById = async () => false;
 const noopSaveEditedState: SaveEditedState = async () => false;
 
 const CURRENT_EMAIL_NAME_KEY = "currentEmail";
+const CURRENT_DRAFT_KEY = "currentEmailDraft";
+const saveQueues = new Map<string, Promise<unknown>>();
+const deletedDrafts = new Set<string>();
+
+function draftKey(state: EditorState): string {
+    return state.email?.uuid ?? state.email?.airtableId ?? state.email?.name ?? "";
+}
+
+/** Keep the latest complete edit recoverable before awaiting a provider. */
+export function saveEditorDraft(state: EditorState, isCurrent = true): boolean {
+    const key = draftKey(state);
+    if (!key || state.email?.isShortened) return false;
+    try {
+        const serialized = JSON.stringify(state);
+        saveStringToLocalStorage(`emailDraft:${key}`, serialized);
+        if (isCurrent) {
+            saveStringToSessionStorage(CURRENT_DRAFT_KEY, key);
+            saveCurrentEmailName(state.email?.name ?? "");
+        }
+        return loadStringFromLocalStorage(`emailDraft:${key}`) === serialized;
+    } catch {
+        return false;
+    }
+}
 
 const debugLog = (...args: unknown[]) => {
     if (DEBUG) {
@@ -30,6 +54,7 @@ export const SavedEmailsContext = createContext<[Saves, LoadSaveById, DeleteSave
 
 export async function saveScheduleOpen() {
     saveCurrentEmailName("");
+    saveStringToSessionStorage(CURRENT_DRAFT_KEY, "");
 }
 
 export async function markReviewedEmails(saves: Saves) {
@@ -43,6 +68,16 @@ export async function markReviewedEmails(saves: Saves) {
 }
 
 export async function recoverCurrentEditorState(): Promise<EditorState> {
+    try {
+        const key = loadStringFromSessionStorage(CURRENT_DRAFT_KEY);
+        const local = loadStringFromLocalStorage(`emailDraft:${key}`);
+        if (key && local) {
+            const draft = JSON.parse(local) as EditorState;
+            if (draftKey(draft) === key && !draft.email?.isShortened) return reconstructEmail(draft);
+        }
+    } catch {
+        // An inaccessible/corrupt local backup must not prevent remote recovery.
+    }
     const currentEmailName = getCurrentEmailName();
     debugLog("[SAVE] Recovering email state", currentEmailName);
 
@@ -86,24 +121,48 @@ export async function saveState(state: EditorState | undefined, saves: Saves, is
         return undefined;
     }
 
-    if (state.step > 1 && state.email.isPreliminary) {
-        state.email.isPreliminary = false;
+    const serialized = JSON.stringify(state);
+    const snapshot = reconstructEmail(JSON.parse(serialized));
+    const draft = JSON.stringify(snapshot);
+    const key = draftKey(snapshot);
+    saveEditorDraft(snapshot, isCurrent);
+    const saving = (saveQueues.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        if (deletedDrafts.has(key)) throw new Error("This draft was deleted; its pending save was cancelled.");
+        const email = snapshot.email!;
+        email.airtableId ??= loadStringFromLocalStorage(`emailLocator:${key}`) || undefined;
+        const pendingKey = `emailCreatePending:${key}`;
+        const pending = loadStringFromLocalStorage(pendingKey);
+        if (!email.airtableId && pending) {
+            const remote = await loadAirtableSave(pending);
+            if (!remote?.email?.airtableId || remote.email.uuid !== email.uuid) {
+                throw new Error("The previous draft creation has an unknown outcome. Inspect Airtable, then retry reconciliation; no second draft was created.");
+            }
+            email.airtableId = remote.email.airtableId;
+        }
+        const creating = !email.airtableId;
+        if (creating) {
+            saveStringToLocalStorage(pendingKey, email.name!);
+            if (loadStringFromLocalStorage(pendingKey) !== email.name) throw new Error("Local recovery storage is unavailable. Keep this tab open and restore storage before creating a draft.");
+        }
+        if (snapshot.step > 1 && email.isPreliminary) email.isPreliminary = false;
+        const result = await saveStateToAirtable(JSON.stringify(snapshot));
+        if (result.status !== "confirmed") {
+            if (creating && result.status === "failed") removeStringFromLocalStorage(pendingKey);
+            throw new Error(result.error);
+        }
+        email.airtableId = result.id;
+        saveStringToLocalStorage(`emailLocator:${key}`, result.id);
+        removeStringFromLocalStorage(pendingKey);
+        if (loadStringFromLocalStorage(`emailDraft:${key}`) === draft) removeStringFromLocalStorage(`emailDraft:${key}`);
+        const existing = saves.findIndex(save => email.uuid ? save.email?.uuid === email.uuid : save.email?.name === email.name);
+        return upsertEditorState(saves, snapshot, existing);
+    });
+    saveQueues.set(key, saving);
+    try {
+        return await saving;
+    } finally {
+        if (saveQueues.get(key) === saving) saveQueues.delete(key);
     }
-
-    const result = await saveStateToAirtable(JSON.stringify(state));
-    if (result.status !== "confirmed") throw new Error(result.error);
-    const airtableId = result.id;
-    const existingSaveIndex = saves.findIndex((email) => email.email?.name === state.email?.name);
-
-    const savesWithAirtableId = addAirtableIdToEmailState(
-        upsertEditorState(saves, state, existingSaveIndex),
-        airtableId,
-        state.email.name,
-    );
-    saveCurrentEmailName(isCurrent ? state.email.name : "");
-
-    debugLog("[SAVE] Finished saving emails", savesWithAirtableId);
-    return savesWithAirtableId;
 }
 
 export async function deleteState(saves: Saves, id: string) {
@@ -147,9 +206,9 @@ export async function saveAllRemotely(saves: Saves) {
 
     let updatedSaves = saves;
     for (const state of saves) {
-        const result = await saveStateToAirtable(JSON.stringify(state));
-        if (result.status !== "confirmed") throw new Error(result.error);
-        updatedSaves = addAirtableIdToEmailState(updatedSaves, result.id, state.email?.name);
+        const next = await saveState(state, updatedSaves, false);
+        if (!next) throw new Error("A draft could not be saved.");
+        updatedSaves = next;
     }
 
     return updatedSaves;

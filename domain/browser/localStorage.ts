@@ -61,6 +61,10 @@ export function hasStringInLocalStorage(key: string) {
     return hasStoredString("local", key);
 }
 
+export function removeStringFromLocalStorage(key: string) {
+    getStorage("local")?.removeItem(key);
+}
+
 export function saveJsonToLocalStorage<T>(key: string, value: T) {
     writeJsonValue("local", key, value);
 }

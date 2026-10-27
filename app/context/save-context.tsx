@@ -2,7 +2,7 @@
 
 import { REMOTE_SAVE_INTERVAL, REVIEW_PASSIVE_REFRESH_INTERVAL } from "@/config/save-settings";
 import { EditorContext } from "@/domain/context";
-import { SavedEmailsContext, deleteState, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveState } from "@/domain/email/save/saveData";
+import { SavedEmailsContext, deleteState, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveEditorDraft, saveState } from "@/domain/email/save/saveData";
 import { EditorState, Saves } from "@/domain/schema";
 import { Button, Flex, Loader, Text } from "@mantine/core";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -183,6 +183,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
     useEffect(() => {
         if (!editorState.email || editorState.step === 0) return;
         setSaveStatus((previousStatus) => (previousStatus === "Loading..." ? "Loading..." : "..."));
+        if (!saveEditorDraft(editorState)) reportSaveFailure(new Error("Local draft backup is unavailable. Keep this tab open until the remote save is confirmed."));
         window.addEventListener("beforeunload", warnUnsavedChanges);
 
         if (remoteTimeoutId.current) {
