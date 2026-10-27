@@ -45,6 +45,11 @@ Step 4: instant/DST/year-boundary tests failed before correction. All 115 tests
 now pass in Los Angeles, UTC and New York; lint/typecheck pass (`04-*`). Corrected
 two older expectations that encoded Pacific-local wall time as the output instant.
 
+Step 5a: actual HTTP failure/malformed/confirmed save tests failed against main,
+then passed with explicit server results and caller error/retry handling. Full
+suite 117/117; lint/typecheck pass (`05-*`). Draft recovery and queueing remain
+the next independent commit in step 5.
+
 ## [PENDING]
 
 None outside the active outcome. Historical refactor suggestions below are not

@@ -90,7 +90,9 @@ export async function saveState(state: EditorState | undefined, saves: Saves, is
         state.email.isPreliminary = false;
     }
 
-    const airtableId = await saveStateToAirtable(JSON.stringify(state));
+    const result = await saveStateToAirtable(JSON.stringify(state));
+    if (result.status !== "confirmed") throw new Error(result.error);
+    const airtableId = result.id;
     const existingSaveIndex = saves.findIndex((email) => email.email?.name === state.email?.name);
 
     const savesWithAirtableId = addAirtableIdToEmailState(
@@ -145,8 +147,9 @@ export async function saveAllRemotely(saves: Saves) {
 
     let updatedSaves = saves;
     for (const state of saves) {
-        const airtableId = await saveStateToAirtable(JSON.stringify(state));
-        updatedSaves = addAirtableIdToEmailState(updatedSaves, airtableId, state.email?.name);
+        const result = await saveStateToAirtable(JSON.stringify(state));
+        if (result.status !== "confirmed") throw new Error(result.error);
+        updatedSaves = addAirtableIdToEmailState(updatedSaves, result.id, state.email?.name);
     }
 
     return updatedSaves;

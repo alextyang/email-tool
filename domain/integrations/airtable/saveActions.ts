@@ -19,6 +19,10 @@ type AirtableEmailResponse = {
     };
 };
 
+export type AirtableSaveResult =
+    | { status: "confirmed"; id: string }
+    | { status: "failed" | "unknown"; error: string };
+
 /** Load all saved emails from Airtable. */
 export async function loadAirtableSaves(): Promise<Saves> {
     const records = await fetchRecords<AirtableEmailRecord>(AT_EMAIL_BASE, AT_EMAIL_TABLE, false);
@@ -53,77 +57,38 @@ export async function loadAirtableSave(id: string): Promise<EditorState | undefi
 }
 
 /** Save the current editor state to Airtable. */
-export async function saveStateToAirtable(stateStr: string) {
+export async function saveStateToAirtable(stateStr: string): Promise<AirtableSaveResult> {
     const state = JSON.parse(stateStr) as EditorState;
     if (!state?.email) throw new Error('No email state found');
     if (state?.email?.isShortened) throw new Error('Cannot save shortened email state.');
     if (isRemoteReadOnlyMode()) {
         warnRemoteMutationBlocked(`save email state ${state.email.name ?? state.email.airtableId ?? "unknown"}`);
-        return state.email.airtableId;
+        return { status: "failed", error: "Remote saving is disabled in read-only mode." };
     }
-    if (!state.email.airtableId) return await createNewSave(state);
-
-    const airtableRecord = {
-        id: state.email?.airtableId,
-        fields: {
-            "Email ID": state.email?.name ?? '',
-            "Data": compressText(JSON.stringify(state)),
+    let dispatched = false;
+    let creating = false;
+    try {
+        if (!state.email.airtableId) state.email.airtableId = await checkIfEmailExists(state.email.name);
+        creating = !state.email.airtableId;
+        if (!state.email.name) return { status: "failed", error: "An email name is required before saving." };
+        const record = {
+            ...(creating ? {} : { id: state.email.airtableId }),
+            fields: { "Email ID": state.email.name, Data: compressText(JSON.stringify(state)) },
+        };
+        dispatched = true;
+        const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, creating ? "POST" : "PATCH", "", JSON.stringify({ records: [record] }), false);
+        if (!response.ok) {
+            return { status: creating && response.status >= 500 ? "unknown" : "failed", error: `Draft save was not confirmed (HTTP ${response.status}). Retry or inspect Airtable.` };
         }
-    }
-
-    const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, 'PATCH', '', JSON.stringify({ records: [airtableRecord] }), false);
-
-    if (!response.ok) {
-        console.error(`Couldn't update email: ${response.status} ${response.statusText} ${await response.text()}`);
-        return state.email?.airtableId;
-    }
-
-    const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
-    if (data.error || data.records.length === 0) {
-        console.error(`Error updating email: ${data.error?.message ?? 'Unknown error'}`);
-        return state.email?.airtableId;
-    }
-
-    return data.records[0].id;
-}
-
-/** Create a new Airtable save record. */
-async function createNewSave(state: EditorState): Promise<string | undefined> {
-    if (!state?.email) throw new Error('No email state found');
-    if (!state.email.name) throw new Error('Email with no name sent');
-    if (state?.email?.isShortened) throw new Error('Cannot save shortened email state.');
-    if (isRemoteReadOnlyMode()) {
-        warnRemoteMutationBlocked(`create email state ${state.email.name}`);
-        return state.email.airtableId;
-    }
-
-    const existingId = await checkIfEmailExists(state.email.name);
-    if (existingId) {
-        state.email.airtableId = existingId;
-        return await saveStateToAirtable(JSON.stringify(state));
-    }
-
-    const airtableRecord = {
-        fields: {
-            "Email ID": state.email?.name ?? '',
-            "Data": compressText(JSON.stringify(state))
+        const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
+        const id = data.records?.length === 1 ? data.records[0].id : undefined;
+        if (data.error || typeof id !== "string" || !id || (!creating && id !== state.email.airtableId)) {
+            return { status: "unknown", error: "Airtable did not confirm the requested draft. Inspect the record before retrying a new save." };
         }
+        return { status: "confirmed", id };
+    } catch {
+        return { status: dispatched ? "unknown" : "failed", error: "The draft save could not be confirmed. Keep the local draft and retry after inspecting Airtable." };
     }
-
-    const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, 'POST', '', JSON.stringify({ records: [airtableRecord] }), false);
-
-    if (!response.ok) {
-        console.error(`Couldn't create email: ${response.status} ${response.statusText} ${await response.text()} ${compressText(JSON.stringify(state)).length}`);
-        return undefined;
-    }
-
-    const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
-    if (data.error || data.records.length === 0) {
-        console.error(`Error creating email: ${data.error?.message ?? 'Unknown error'}`);
-        return undefined;
-    }
-
-    return data.records[0].id;
 }
 
 /** Check whether an email name already exists. */
@@ -133,19 +98,10 @@ async function checkIfEmailExists(emailName?: string): Promise<string | undefine
     const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, 'GET', `?filterByFormula={Email ID}="${emailName}"`, undefined, false);
 
     if (!response.ok || response.status !== 200)
-        return undefined;
+        throw new Error("Existing drafts could not be checked. No new draft was created.");
 
-    try {
-        const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
-        if (data.records.length > 0) {
-            return data.records[0].id;
-        }
-    }
-    catch (error) {
-        console.log('Error checking if record exists:', error);
-    }
-
-    return undefined;
+    const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
+    return data.records.length > 0 ? data.records[0].id : undefined;
 }
 
 /** Check whether an email UUID has a review record. */

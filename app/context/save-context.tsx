@@ -4,12 +4,12 @@ import { REMOTE_SAVE_INTERVAL, REVIEW_PASSIVE_REFRESH_INTERVAL } from "@/config/
 import { EditorContext } from "@/domain/context";
 import { SavedEmailsContext, deleteState, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveState } from "@/domain/email/save/saveData";
 import { EditorState, Saves } from "@/domain/schema";
-import { Flex, Loader, Text } from "@mantine/core";
+import { Button, Flex, Loader, Text } from "@mantine/core";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 const DEBUG = true;
 const SAVE_STATUS_CLEAR_DELAY = 4000;
-type SaveStatus = "" | "Loading..." | "Loaded" | "..." | "Saving..." | "Saved";
+type SaveStatus = "" | "Loading..." | "Loaded" | "..." | "Saving..." | "Saved" | "Save failed";
 
 const debugLog = (...args: unknown[]) => {
     if (DEBUG) {
@@ -30,6 +30,13 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
 
     const [isLoading, setIsLoading] = useState(true);
     const [saveStatus, setSaveStatus] = useState<SaveStatus>("");
+    const [saveError, setSaveError] = useState<string>();
+
+    const reportSaveFailure = useCallback((error: unknown) => {
+        if (clearSaveStatusTimeout.current) clearTimeout(clearSaveStatusTimeout.current);
+        setSaveStatus("Save failed");
+        setSaveError(error instanceof Error ? error.message : "Saving failed. Your edits are still open; retry saving.");
+    }, []);
 
     const updateSaveStatus = useCallback((status: SaveStatus) => {
         setSaveStatus(status);
@@ -75,18 +82,22 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
             };
         }
 
-        const newSaves = await saveState(editedState, savesRef.current, false);
-        if (newSaves) {
+        try {
+            const newSaves = await saveState(editedState, savesRef.current, false);
+            if (!newSaves) throw new Error("The draft could not be saved.");
             setSaves(newSaves);
+            if (editorState.email?.name === id || editorState.email?.airtableId === id) {
+                setEditorState(editedState);
+            }
+            setSaveError(undefined);
+            updateSaveStatus("Saved");
+            scheduleSaveStatusClear();
+            return true;
+        } catch (error) {
+            reportSaveFailure(error);
+            return false;
         }
-
-        if (editorState.email?.name === id || editorState.email?.airtableId === id) {
-            debugLog("[SAVE] Edited current email, resetting editor", editorState.email?.name);
-            setEditorState(editedState);
-        }
-
-        return true;
-    }, [editorState, setEditorState]);
+    }, [editorState, setEditorState, reportSaveFailure, scheduleSaveStatusClear, updateSaveStatus]);
 
     const persistReviewedSaves = useCallback(async (reviewedSaveIds: Array<string | undefined>) => {
         await Promise.all(
@@ -181,15 +192,17 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
         remoteTimeoutId.current = setTimeout(async () => {
             updateSaveStatus("Saving...");
 
-            const newSaves = await saveState(editorState, savesRef.current, true);
-
-            if (newSaves) {
+            try {
+                const newSaves = await saveState(editorState, savesRef.current, true);
+                if (!newSaves) throw new Error("The draft could not be saved.");
                 setSaves(newSaves);
+                setSaveError(undefined);
+                updateSaveStatus("Saved");
+                window.removeEventListener("beforeunload", warnUnsavedChanges);
+                scheduleSaveStatusClear();
+            } catch (error) {
+                reportSaveFailure(error);
             }
-
-            updateSaveStatus("Saved");
-            window.removeEventListener("beforeunload", warnUnsavedChanges);
-            scheduleSaveStatusClear();
         }, REMOTE_SAVE_INTERVAL);
 
         if (lastEditorState.current?.email?.name !== editorState.email?.name) {
@@ -206,7 +219,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
 
             window.removeEventListener("beforeunload", warnUnsavedChanges);
         };
-    }, [editorState, handleSaveEdit, scheduleSaveStatusClear, updateSaveStatus, warnUnsavedChanges]);
+    }, [editorState, handleSaveEdit, reportSaveFailure, scheduleSaveStatusClear, updateSaveStatus, warnUnsavedChanges]);
 
     const handleEmailDelete = async (id?: string) => {
         if (!id) return false;
@@ -268,9 +281,12 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
                     :
                     <>
                         {children}
-                        <Text className="absolute bottom-5 right-5 p-0 block" c='dimmed' size="sm">
-                            {saveStatus}
-                        </Text>
+                        <Flex className="absolute bottom-5 right-5 p-0" gap="xs" align="center" maw={420}>
+                            <Text c={saveError ? "red" : "dimmed"} size="sm" role={saveError ? "alert" : "status"}>
+                                {saveError ?? saveStatus}
+                            </Text>
+                            {saveError ? <Button size="compact-xs" variant="light" onClick={() => void handleSaveEdit(editorState)}>Retry save</Button> : null}
+                        </Flex>
                     </>
             }
         </SavedEmailsContext.Provider>
