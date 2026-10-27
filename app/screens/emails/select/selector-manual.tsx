@@ -1,12 +1,12 @@
 import { VariableInput } from "@/app/components/variables/variable-form";
 import { MULTI_SELECT_MANUAL_EMAIL_PARAMS } from "@/config/email-selector";
 import { EditorContext } from "@/domain/context";
-import { createManualEmailValues, getRetainedManualValues, ManualEmailValues } from "@/domain/email/manual";
+import { createManualEmailValues, updateManualEmailValues, ManualEmailValues } from "@/domain/email/manual";
 import { createProgramForm, Form } from "@/domain/email/identifiers/parsePrograms";
 import { focusOnNext, focusOnPrev } from "@/domain/interface/focus";
 import { Email } from "@/domain/schema";
 import { normalizeName } from "@/domain/variables/normalize";
-import { Button, Combobox, Flex, MultiSelect, TextInput, useCombobox } from "@mantine/core";
+import { Button, Combobox, Flex, MultiSelect, Text, TextInput, useCombobox } from "@mantine/core";
 import { useContext, useEffect, useMemo, useState } from "react";
 
 export function EmailCreator() {
@@ -15,6 +15,7 @@ export function EmailCreator() {
         'Send Date': new Date(),
         'Audience': '',
     });
+    const [error, setError] = useState("");
 
 
     const formSchema = useMemo(() => {
@@ -22,16 +23,16 @@ export function EmailCreator() {
     }, [values]);
 
     const handleValueChange = (key: string, value: string | Date) => {
-        const nextValue = key === 'Send To' ? (value as string).split(',')[0].trim() : value;
-        const nextValues = key === 'Send To' ? { ...values, Audience: value as string } : values;
-
-        setValues({
-            ...getRetainedManualValues(nextValues, formSchema),
-            [key]: nextValue,
-        });
+        setValues(previous => updateManualEmailValues(previous, key, value));
+        setError("");
     }
 
     const handleSubmit = async () => {
+        const missing = Object.keys(formSchema).filter(key => !String(values[key] ?? formSchema[key].default ?? "").trim() && formSchema[key].options.length);
+        if (missing.length || !values["Send Date"] || Number.isNaN(new Date(values["Send Date"]).valueOf())) {
+            setError(`Choose ${missing.join(", ") || "a valid send date"} before creating this email.`);
+            return;
+        }
         const email = new Email(createManualEmailValues(values));
         email.uuid = crypto.randomUUID();
         setEditorState({ step: 1, email });
@@ -44,7 +45,8 @@ export function EmailCreator() {
     return (
         <Flex align="start" justify="center" direction='column' className="" gap={20}>
             <VariableInput value={values['Send Date']} variableName={'Send Date'} setValue={(value) => handleValueChange('Send Date', value as string | Date)} index={0} />
-            <FormBuilder form={formSchema} handleValueChange={handleValueChange} />
+            <FormBuilder form={formSchema} values={values} handleValueChange={handleValueChange} />
+            {error ? <Text c="red" size="sm" role="alert">{error}</Text> : null}
             <Flex align="center" justify="center" gap={10}>
                 <Button variant="light" color="gray" onClick={handleReset}>Reset</Button>
                 <Button variant="filled" onClick={handleSubmit}>Create</Button>
@@ -53,7 +55,7 @@ export function EmailCreator() {
     )
 }
 
-function FormBuilder({ form, handleValueChange }: { form: Form, handleValueChange: (key: string, value: string | Date) => void }) {
+function FormBuilder({ form, values, handleValueChange }: { form: Form, values: ManualEmailValues, handleValueChange: (key: string, value: string | Date) => void }) {
 
     return (
         <>
@@ -63,6 +65,7 @@ function FormBuilder({ form, handleValueChange }: { form: Form, handleValueChang
                         <MultiSelect
                             key={key}
                             label={key}
+                            value={String(values.Audience ?? "").split(",").map(value => value.trim()).filter(Boolean)}
                             data={form[key].options}
                             onChange={(value) => {
                                 handleValueChange(key, value.join(', '));
@@ -77,7 +80,7 @@ function FormBuilder({ form, handleValueChange }: { form: Form, handleValueChang
                 return (
                     <QuickAutocomplete
                         key={key}
-                        defaultValue={(form[key].default ?? '')}
+                        value={String(values[key] ?? form[key].default ?? '')}
                         label={key}
                         data={form[key].options}
                         index={index}
@@ -91,12 +94,12 @@ function FormBuilder({ form, handleValueChange }: { form: Form, handleValueChang
     )
 }
 
-function QuickAutocomplete({ defaultValue, label, data, onChange, index }: { defaultValue: string, label: string, data: string[], onChange: (value: string) => void, index?: number }) {
+function QuickAutocomplete({ value, label, data, onChange, index }: { value: string, label: string, data: string[], onChange: (value: string) => void, index?: number }) {
     const combobox = useCombobox({
         onDropdownClose: () => combobox.resetSelectedOption(),
     });
 
-    const [value, setValue] = useState(defaultValue);
+    const setValue = onChange;
     const [lostFocus, setLostFocus] = useState(false);
 
     const filteredOptions = data.filter((item) => item.toLowerCase().includes(value.toLowerCase()));
@@ -113,7 +116,6 @@ function QuickAutocomplete({ defaultValue, label, data, onChange, index }: { def
         combobox.selectFirstOption();
 
         if (value.length > 0 && normalizeName(firstOption) === normalizeName(value) && !lostFocus) {
-            setValue(firstOption);
             onChange(firstOption);
             setLostFocus(true);
             combobox.closeDropdown();
@@ -126,7 +128,6 @@ function QuickAutocomplete({ defaultValue, label, data, onChange, index }: { def
             onOptionSubmit={(optionValue) => {
                 setValue(optionValue);
                 combobox.closeDropdown();
-                onChange(optionValue);
                 focusOnNext(document);
             }}
             store={combobox}
@@ -141,7 +142,6 @@ function QuickAutocomplete({ defaultValue, label, data, onChange, index }: { def
                     value={value}
                     onChange={(event) => {
                         setValue(event.currentTarget.value);
-                        onChange(event.currentTarget.value);
                     }}
                     onClick={() => combobox.openDropdown()}
                     onFocus={() => combobox.openDropdown()}
@@ -152,7 +152,6 @@ function QuickAutocomplete({ defaultValue, label, data, onChange, index }: { def
                     onKeyDown={(event) => {
                         if (event.key === 'Backspace' && lostFocus && value !== '') {
                             setValue('');
-                            onChange('');
                         } else if (event.key === 'Backspace' && value === '') {
                             focusOnPrev(document);
                             event.preventDefault();

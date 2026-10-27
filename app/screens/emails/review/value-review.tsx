@@ -41,8 +41,8 @@ export function ValueReview() {
     }, [values]);
 
     const variables = useMemo(() => {
-        return new Variables('{Template}' + (template ?? ''));
-    }, [template]);
+        return new Variables('{Template}' + (template ?? '') + (values?.getCurrentValue("Subject") ?? ""));
+    }, [template, values]);
 
     const setReviewedValue = useCallback((name: string, value: unknown) => {
         if (!values) {

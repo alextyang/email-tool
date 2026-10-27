@@ -3,8 +3,10 @@
 import { TemplateEditor, TemplateView } from "@/app/components/template/html-preview";
 import { VariableForm } from "@/app/components/variables/variable-form";
 import { EditorContext } from "@/domain/context";
+import { parseTemplate } from "@/config/template-settings";
 import {
     renderApprovedTemplateHtml,
+    getTemplateMissingKeys,
     templateHasAllRequiredValues,
 } from "@/domain/email/templates/fill";
 import { Values } from "@/domain/values/valueCollection";
@@ -35,19 +37,19 @@ export function TemplateFill() {
     }, [setEditorState]);
 
     const hasRequiredVariables = useMemo(() => {
-        return templateHasAllRequiredValues(values, variables);
-    }, [values, variables]);
+        return Boolean(templateHTML.trim()) && templateHasAllRequiredValues(values, new Variables(parseTemplate(templateHTML, values ?? new Values()) ?? ""));
+    }, [values, templateHTML]);
 
     const approvedHtml = useMemo(() => {
         return renderApprovedTemplateHtml(templateHTML, values);
     }, [templateHTML, values]);
 
     const handleSubmit = useCallback(() => {
-        if (!hasRequiredVariables && !highlightMissing) {
+        if (!hasRequiredVariables) {
             return setHighlightMissing(true);
         }
         setEditorState((prev) => ({ ...prev, step: 3, email: { ...prev.email, HTML: approvedHtml } }));
-    }, [approvedHtml, hasRequiredVariables, highlightMissing, setEditorState]);
+    }, [approvedHtml, hasRequiredVariables, setEditorState]);
 
     const switchEditorMode = useCallback(() => {
         setEditorMode((prev) => prev === 'variables' ? 'code' : 'variables');
@@ -92,8 +94,9 @@ export function TemplateFill() {
                         </ScrollArea>
                         <Flex className="w-full" align="center" justify="start" gap={10}>
                             <Button variant="light" color="yellow" onClick={() => setShowMobile(prev => !prev)}>{showMobile ? 'Hide Mobile' : 'Show Mobile'}</Button>
-                            <Button color={highlightMissing ? 'red.8' : 'blue'} variant="filled" onClick={handleSubmit} className=" ml-auto">{highlightMissing ? 'Ignore Missing Values?' : 'Approve Email'}</Button>
+                            <Button color={highlightMissing ? 'red.8' : 'blue'} variant="filled" onClick={handleSubmit} className=" ml-auto">Approve Email</Button>
                         </Flex>
+                        {highlightMissing ? <Text c="red" size="sm" role="alert">Complete or correct required values before approval: {getTemplateMissingKeys(values, variables).join(", ") || "template"}.</Text> : null}
                     </Flex>
 
                     : null

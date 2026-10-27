@@ -16,7 +16,7 @@ test("getRetainedManualValues keeps form-backed fields plus shared manual metada
         },
     );
 
-    assert.deepEqual(Object.keys(retainedValues).sort(), ["Audience", "Program", "Send Date"]);
+    assert.deepEqual(Object.keys(retainedValues).sort(), ["Program", "Send Date"]);
 });
 
 test("createManualEmailValues marks the payload as manual", () => {

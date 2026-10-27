@@ -4,6 +4,7 @@ import { PROGRAM_COLORS } from "@/config/app-settings";
 import { EditorContext, GlobalSettingsContext, MessageContext } from "@/domain/context";
 import { markEmailDone, markEmailIncomplete } from "@/domain/email/email-actions";
 import { shortenIdentifier } from "@/domain/email/identifiers/parsePrograms";
+import { createVariationEmail } from "@/domain/email/manual";
 import { SavedEmailsContext } from "@/domain/email/save/saveData";
 import { getEmailFromSchedule } from "@/domain/email/schedule/scheduleActions";
 import { deleteCampaign, deleteTemplate } from "@/domain/integrations/active-campaign/api";
@@ -475,7 +476,6 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
         }
 
         await runWithSidebarLock(async () => {
-            const userValues = details.values.source("user");
             const newEmailId = getVariationId(editorState, details.values, details.variationVariable, details.variationValues, variationValue);
             const variationVariable = details.variationVariable;
 
@@ -483,43 +483,22 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
                 return;
             }
 
-            let newEmail: Email | undefined;
-
-            if (details.values.getCurrentValue("Creation Type") === "manual") {
-                const manualValues = details.values.source("email");
-                const newValues = new Values(manualValues.initialValues);
-                newValues.setValue(variationVariable, { value: variationValue, source: "email" });
-
-                newEmail = new Email(newValues);
-                newEmail.name = newEmailId;
-                newEmail.template = details.email?.template;
-            } else {
+            let scheduled: Email | undefined;
+            if (details.values.getCurrentValue("Creation Type") !== "manual") {
                 const newEmailStr = await getEmailFromSchedule(newEmailId);
-                newEmail = JSON.parse(newEmailStr ?? "{}");
-                newEmail = new Email(newEmail?.values, newEmail);
+                if (!newEmailStr) throw new Error("The selected variation could not be loaded.");
+                scheduled = JSON.parse(newEmailStr);
             }
-
+            if (!details.email) return;
+            const newEmail = createVariationEmail(details.email, variationVariable, variationValue, newEmailId, scheduled);
             if (!newEmail || !newEmail.values) {
                 console.error("Failed to create new email:", newEmailId);
                 return;
             }
 
             newEmail.values.setValue("Last Populated", { value: new Date(), source: "remote" });
-            newEmail.values.setValue("Is Variation", { value: "Is Variation", source: "user" });
-
-            newEmail.notionURL = editorState.email?.notionURL;
-            newEmail.notionId = editorState.email?.notionId;
-            newEmail.referenceDocURL = editorState.email?.referenceDocURL;
-            newEmail.uuid = crypto.randomUUID();
-
-            userValues.initialValues.map((value) => {
-                newEmail?.values?.addValue(value.name, { value: value.getCurrentValue(), source: "user" });
-            });
-
             await newEmail.values.populateRemote();
-
-            editEmail({ step: 1, email: newEmail });
-            setEditorState({ step: 1, email: newEmail });
+            if (await editEmail({ step: 1, email: newEmail })) setEditorState({ step: 1, email: newEmail });
         });
     };
 

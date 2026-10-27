@@ -100,6 +100,18 @@ async function main() {
         failWrites = false;
         await click("Retry save");
         await page.waitForFunction(() => [...document.querySelectorAll("[role=status]")].some(node => node.textContent === "Saved"));
+        await click("Approve Values");
+        await page.waitForFunction(() => [...document.querySelectorAll("button")].some(node => node.textContent === "Approve Email"));
+        const subjectField = await page.waitForSelector('textarea[placeholder="No Subject"]');
+        assert(subjectField);
+        await subjectField.click({ clickCount: 3 });
+        await subjectField.press("Backspace");
+        await click("Approve Email");
+        await click("Approve Email");
+        assert(await page.evaluate(() => [...document.querySelectorAll("[role=alert]")].some(node => node.textContent?.includes("required values"))), "Repeated approval cannot bypass missing required content");
+        assert.equal(remoteState.step, 2, "Missing content must not advance the saved workflow");
+        await subjectField.type("Latest edit");
+        console.log("PASS: repeated approval cannot bypass a missing subject");
         await click("Return to Schedule");
         await page.waitForFunction(() => [...document.querySelectorAll("button")].some(node => node.textContent?.includes("Add Email")));
         assert.equal(new Values(remoteState.email?.values?.initialValues).getCurrentValue("Subject"), "Latest edit");

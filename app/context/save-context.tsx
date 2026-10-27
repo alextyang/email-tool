@@ -58,7 +58,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
             if (current.current === active && draftKey(active) === draftKey(saved) && JSON.stringify(active) !== JSON.stringify(saved)) setEditorState(saved);
             return true;
         } catch (error) {
-            if (draftKey(current.current) === draftKey(state)) reportSaveFailure(error);
+            reportSaveFailure(error);
             return false;
         }
     }, [persist, reportSaveFailure, setEditorState]);

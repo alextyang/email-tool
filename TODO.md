@@ -16,7 +16,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 4. [x] Preserve date instants and complete calendar comparisons.
 5. [x] Make save failures truthful; preserve local drafts and serialize saves.
 6. [x] Flush on navigation and reject stale load/refresh completions.
-7. [ ] Preserve selected manual/variation targets; validate content approval.
+7. [x] Preserve selected manual/variation targets; validate content approval.
 8. [ ] Confirm provider deletion before clearing IDs in every caller.
 9. [ ] Bound provider requests; guard/reconcile uncertain Google copies.
 10. [ ] Restore schedule position/data and keyboard-capable controls.
@@ -67,6 +67,11 @@ late template/refresh results cannot replace a subsequently edited email.
 
 None outside the active outcome. Historical refactor suggestions below are not
 authorized additions to this minimal-fix series.
+
+Step 7: real parser/settings tests reproduced stale hidden audiences, overwritten
+variation selection and accepted invalid required content. All 125 tests now
+pass, plus lint/typecheck. Chromium also proves that clicking Approve twice
+cannot bypass a missing subject; optional blanks remain supported (`08-*`).
 
 ## [COMPLETED]
 
