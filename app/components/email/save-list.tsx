@@ -465,7 +465,7 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
         setSelectedEmail(details.emailId);
 
         setEditorStateDelayed(async () => {
-            const loadedState = await loadEmail(details.emailId);
+            const loadedState = await loadEmail(details.email?.airtableId ?? details.emailId, details.email?.uuid);
             if (!loadedState) throw new Error("This draft could not be loaded. Retry without leaving the current email.");
             return { ...loadedState, email: { ...loadedState.email, values: new Values(loadedState.email?.values?.initialValues) } };
         });

@@ -26,7 +26,7 @@ export function EditorStateProvider({ children }: { children: React.ReactNode })
             if (request !== generation.current) return;
             if (next.email?.isShortened) {
                 setIsLoading(true);
-                const full = await loadState(next.email.name ?? "");
+                const full = await loadState(next.email.airtableId ?? next.email.name ?? "", next.email.uuid);
                 if (!full) throw new Error("This email could not be loaded. The current draft is still open.");
                 next = full;
             }

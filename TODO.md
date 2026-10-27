@@ -19,7 +19,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 7. [x] Preserve selected manual/variation targets; validate content approval.
 8. [x] Confirm provider deletion before clearing IDs in every caller.
 9. [x] Bound provider requests; guard/reconcile uncertain Google copies.
-10. [x] Restore schedule position/data and keyboard-capable controls.
+10. [ ] Restore schedule position/data and keyboard-capable controls.
 11. [ ] Run integrated production/interaction gates, review footprint and commit
     the final evidence.
 
@@ -93,10 +93,16 @@ update the notes link, not the reference link. Full gates recorded in `11-*`.
 
 Step 10: Chromium first reproduced lost scroll position and nonfunctional Enter
 activation. It now proves restoration, retained rows after refresh failure,
-working Retry, latest-filter wins and keyboard activation (`12-*`). Corrupt cache
+working Retry and latest-filter wins (`12-*`). Keyboard activation remains under
+investigation; do not count that browser gate as passed. Corrupt cache
 and filter fixtures fail before/pass after; full suite 135/135, lint/typecheck
 pass. Existing layout stays intact; saved-email rows are keyboard buttons and a
 closed sidebar is no longer focusable.
+
+Final identity review: real HTTP tests reproduced same-name cross-UUID overwrite
+and record IDs being treated as names. Saves now adopt only their matching UUID;
+loads/recovery prefer the confirmed record ID and validate UUID where available.
+Full suite 137/137, lint/typecheck pass (`13-*`).
 
 ## [COMPLETED]
 

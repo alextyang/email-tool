@@ -50,7 +50,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
         const active = current.current;
         try {
             if (state.email.isShortened) {
-                const full = await loadState(state.email.name);
+                const full = await loadState(state.email.airtableId ?? state.email.name, state.email.uuid);
                 if (!full?.email) throw new Error("The full draft could not be loaded for saving.");
                 state = { ...full, ...state, email: { ...full.email, ...state.email, values: full.email.values, isShortened: false } };
             }
@@ -160,7 +160,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
     };
 
     return (
-        <SavedEmailsContext.Provider value={[saves, async id => id ? loadState(id) : undefined, handleEmailDelete, handleSaveEdit]}>
+        <SavedEmailsContext.Provider value={[saves, async (id, uuid) => id ? loadState(id, uuid) : undefined, handleEmailDelete, handleSaveEdit]}>
             {isLoading ? <Flex className="absolute inset-0 z-50 backdrop-blur-xl" align="center" justify="center"><Loader size="lg" color="gray" variant="lines" /></Flex> : <>
                 {children}
                 <Flex className="absolute bottom-5 right-5 p-0" gap="xs" align="center" maw={420}>

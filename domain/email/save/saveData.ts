@@ -5,7 +5,7 @@ import { EditorState, Email, Saves } from "../../schema";
 
 const DEBUG = false;
 
-type LoadSaveById = (id?: string) => Promise<EditorState | undefined>;
+type LoadSaveById = (id?: string, uuid?: string) => Promise<EditorState | undefined>;
 type DeleteSaveById = (id?: string) => Promise<boolean>;
 type SaveEditedState = (editedState?: EditorState) => Promise<boolean>;
 
@@ -34,6 +34,7 @@ export function saveEditorDraft(state: EditorState, isCurrent = true): boolean {
         if (isCurrent) {
             saveStringToSessionStorage(CURRENT_DRAFT_KEY, key);
             saveCurrentEmailName(state.email?.name ?? "");
+            saveStringToSessionStorage("currentEmailUUID", state.email?.uuid ?? "");
         }
         return loadStringFromLocalStorage(`emailDraft:${key}`) === serialized;
     } catch {
@@ -57,6 +58,7 @@ export const SavedEmailsContext = createContext<[Saves, LoadSaveById, DeleteSave
 export async function saveScheduleOpen() {
     saveCurrentEmailName("");
     saveStringToSessionStorage(CURRENT_DRAFT_KEY, "");
+    saveStringToSessionStorage("currentEmailUUID", "");
 }
 
 export async function markReviewedEmails(saves: Saves) {
@@ -87,7 +89,9 @@ export async function recoverCurrentEditorState(): Promise<EditorState> {
         return { step: 0 };
     }
 
-    const email = await loadState(currentEmailName);
+    const key = loadStringFromSessionStorage(CURRENT_DRAFT_KEY);
+    const locator = key ? loadStringFromLocalStorage(`emailLocator:${key}`) : "";
+    const email = await loadState(locator || currentEmailName, loadStringFromSessionStorage("currentEmailUUID") || undefined);
     if (email) {
         debugLog("[SAVE] Recovered email state", email);
         return email;
@@ -97,7 +101,7 @@ export async function recoverCurrentEditorState(): Promise<EditorState> {
     return { step: 0 };
 }
 
-export async function loadState(id: string): Promise<EditorState | undefined> {
+export async function loadState(id: string, uuid?: string): Promise<EditorState | undefined> {
     debugLog("[SAVE] Loading email state", id);
 
     if (!id) {
@@ -107,11 +111,11 @@ export async function loadState(id: string): Promise<EditorState | undefined> {
     for (const key of listKeysInLocalStorage().filter(key => key.startsWith("emailDraft:"))) {
         try {
             const draft = JSON.parse(loadStringFromLocalStorage(key)) as EditorState;
-            if (!draft.email?.isShortened && [draft.email?.name, draft.email?.uuid, draft.email?.airtableId].includes(id)) return reconstructEmail(draft);
+            if (!draft.email?.isShortened && (uuid ? draft.email?.uuid === uuid : [draft.email?.name, draft.email?.uuid, draft.email?.airtableId].includes(id))) return reconstructEmail(draft);
         } catch { /* Ignore an invalid backup, not the remote draft. */ }
     }
 
-    const email = await loadAirtableSave(id);
+    const email = await loadAirtableSave(id, uuid);
     if (!email) {
         debugLog("[SAVE] No email state found for id", id);
         return undefined;
@@ -143,7 +147,7 @@ export async function saveState(state: EditorState | undefined, saves: Saves, is
         const pendingKey = `emailCreatePending:${key}`;
         const pending = loadStringFromLocalStorage(pendingKey);
         if (!email.airtableId && pending) {
-            const remote = await loadAirtableSave(pending);
+            const remote = await loadAirtableSave(pending, email.uuid);
             if (!remote?.email?.airtableId || remote.email.uuid !== email.uuid) {
                 throw new Error("The previous draft creation has an unknown outcome. Inspect Airtable, then retry reconciliation; no second draft was created.");
             }

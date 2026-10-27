@@ -41,19 +41,18 @@ export async function loadAirtableSaves(): Promise<Saves> {
 }
 
 /** Load one saved email by Email ID. */
-export async function loadAirtableSave(id: string): Promise<EditorState | undefined> {
-    const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, 'GET', `?filterByFormula={Email ID}="${id}"`, undefined, false);
-
-    if (!response.ok || response.status !== 200)
-        return undefined;
-
-    const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
-    if (data.records.length === 0) {
-        console.error('No email found with the given ID');
-        return undefined;
-    }
-
-    return parseSavedEmailRecord(data.records[0]);
+export async function loadAirtableSave(id: string, uuid?: string): Promise<EditorState | undefined> {
+    const byRecord = /^rec\w+$/.test(id);
+    const params = byRecord ? `/${encodeURIComponent(id)}` : `?${new URLSearchParams({ filterByFormula: `{Email ID}=${JSON.stringify(id)}` })}`;
+    const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, "GET", params, undefined, false);
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw new Error("The saved email could not be loaded. Keep the current draft and retry.");
+    const data = await response.json();
+    const records: AirtableEmailRecord[] = byRecord ? [data] : data.records;
+    if (!Array.isArray(records) || (byRecord && records[0]?.id !== id)) throw new Error("Airtable returned an invalid saved-email response.");
+    const matches = records.map(parseSavedEmailRecord).filter((state): state is EditorState => Boolean(state && (!uuid || state.email?.uuid === uuid)));
+    if (matches.length > 1) throw new Error("More than one saved draft matches. Open it by its record ID; no draft was selected automatically.");
+    return matches[0];
 }
 
 /** Save the current editor state to Airtable. */
@@ -68,7 +67,7 @@ export async function saveStateToAirtable(stateStr: string): Promise<AirtableSav
     let dispatched = false;
     let creating = false;
     try {
-        if (!state.email.airtableId) state.email.airtableId = await checkIfEmailExists(state.email.name);
+        if (!state.email.airtableId) state.email.airtableId = await checkIfEmailExists(state.email.name, state.email.uuid);
         creating = !state.email.airtableId;
         if (!state.email.name) return { status: "failed", error: "An email name is required before saving." };
         const record = {
@@ -86,22 +85,26 @@ export async function saveStateToAirtable(stateStr: string): Promise<AirtableSav
             return { status: "unknown", error: "Airtable did not confirm the requested draft. Inspect the record before retrying a new save." };
         }
         return { status: "confirmed", id };
-    } catch {
-        return { status: dispatched ? "unknown" : "failed", error: "The draft save could not be confirmed. Keep the local draft and retry after inspecting Airtable." };
+    } catch (error) {
+        return { status: dispatched ? "unknown" : "failed", error: !dispatched && error instanceof Error ? error.message : "The draft save could not be confirmed. Keep the local draft and retry after inspecting Airtable." };
     }
 }
 
 /** Check whether an email name already exists. */
-async function checkIfEmailExists(emailName?: string): Promise<string | undefined> {
+async function checkIfEmailExists(emailName?: string, uuid?: string): Promise<string | undefined> {
     if (!emailName) return undefined;
 
-    const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, 'GET', `?filterByFormula={Email ID}="${emailName}"`, undefined, false);
+    const response = await airtableFetch(AT_EMAIL_BASE, AT_EMAIL_TABLE, 'GET', `?${new URLSearchParams({ filterByFormula: `{Email ID}=${JSON.stringify(emailName)}` })}`, undefined, false);
 
     if (!response.ok || response.status !== 200)
         throw new Error("Existing drafts could not be checked. No new draft was created.");
 
     const data = await readAirtableResponse<AirtableEmailRecord>(response) as AirtableEmailResponse;
-    return data.records.length > 0 ? data.records[0].id : undefined;
+    if (!Array.isArray(data.records)) throw new Error("Existing drafts could not be checked. No new draft was created.");
+    if (!data.records.length) return undefined;
+    const matching = data.records.filter(record => uuid && parseSavedEmailRecord(record)?.email?.uuid === uuid);
+    if (matching.length !== 1 || typeof matching[0].id !== "string" || !matching[0].id) throw new Error("This name belongs to another or ambiguous saved draft. Open the existing draft or use a unique email identity; nothing was overwritten.");
+    return matching[0].id;
 }
 
 /** Check whether an email UUID has a review record. */
