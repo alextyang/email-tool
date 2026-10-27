@@ -1,5 +1,7 @@
 "use server";
 
+import { providerFetch } from "../provider-fetch";
+
 import { isRemoteReadOnlyMode, isRemoteWriteMethod, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 import { SESSION_BASE, SESSION_TABLE } from "@/config/email-schedule";
 import { AirtableSessionRecord } from "@/domain/email/schedule/sessions";
@@ -29,7 +31,7 @@ export async function readAirtableResponse<TRecord extends AirtableRecord = Airt
 export async function fetchAirtableData<TRecord extends AirtableRecord = AirtableRecord>(
     url: string,
 ): Promise<AirtableDataResponse<TRecord>> {
-    const response = await fetch(url, {
+    const response = await providerFetch(url, {
         headers: {
             'Authorization': `Bearer ${process.env.AIRTABLE_READ_API_KEY}`
         }
@@ -71,7 +73,7 @@ export async function airtableFetch(base: string, table: string, method: Airtabl
     if (!cache)
         revalidateTag(cacheTag);
 
-    return await fetch(`https://api.airtable.com/v0/${base}/${table}${params ?? ''}`, {
+    return await providerFetch(`https://api.airtable.com/v0/${base}/${table}${params ?? ''}`, {
         method,
         headers: {
             'Authorization': `Bearer ${process.env.AIRTABLE_READ_API_KEY}`,

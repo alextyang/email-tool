@@ -1,5 +1,7 @@
 "use server";
 
+import { providerFetch } from "../provider-fetch";
+
 import { isRemoteReadOnlyMode, isRemoteWriteMethod, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 import { readActiveCampaignResponse } from "./api-helpers";
 
@@ -64,7 +66,7 @@ export async function ac_fetch<TResponse>(url: string, settings: ActiveCampaignR
         "Authorization": url.includes("centercentre") ? "" : "Bearer " + settings.token,
     };
 
-    const res = await fetch(url + (settings.params ?? ''), {
+    const res = await providerFetch(url + (settings.params ?? ''), {
         method: settings.method,
         headers,
         body: settings.payload ? JSON.stringify(settings.payload) : undefined,

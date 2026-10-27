@@ -1,5 +1,7 @@
 "use server";
 
+import { providerFetch } from "../provider-fetch";
+
 import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 
 export async function saveNotesDoc(notesName: string, docUrl: string, recordIds: string[], programTable: string, originalIds: string[], pdfUrl?: string) {
@@ -11,7 +13,7 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
     }
 
     if (!pdfUrl || pdfUrl === '') {
-        const res = await fetch('https://pdf.centercentre.com/view', {
+        const res = await providerFetch('https://pdf.centercentre.com/view', {
             method: 'POST',
             headers: {},
             body: JSON.stringify({
@@ -26,7 +28,7 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
     }
 
     for (const recordId of recordIds) {
-        const updatePDFRes = await fetch('https://api.airtable.com/v0/applHtcejl4tEXatp/Calendar', {
+        const updatePDFRes = await providerFetch('https://api.airtable.com/v0/applHtcejl4tEXatp/Calendar', {
             method: 'PATCH',
             headers: {
                 'Authorization': `Bearer ${process.env.AIRTABLE_READ_API_KEY}`,
@@ -51,7 +53,7 @@ export async function saveNotesDoc(notesName: string, docUrl: string, recordIds:
 
 
     for (const originalId of originalIds) {
-        const updateNotesRes = await fetch('https://api.airtable.com/v0/appHcZTzlfXAJpL7I/' + programTable, {
+        const updateNotesRes = await providerFetch('https://api.airtable.com/v0/appHcZTzlfXAJpL7I/' + programTable, {
             method: 'PATCH',
             headers: {
                 'Authorization': `Bearer ${process.env.AIRTABLE_READ_API_KEY}`,
@@ -86,7 +88,7 @@ export async function undoSaveNotesDoc(recordIds: string[], programTable: string
     }
 
     for (const recordId of recordIds) {
-        const updatePDFRes = await fetch('https://api.airtable.com/v0/applHtcejl4tEXatp/Calendar', {
+        const updatePDFRes = await providerFetch('https://api.airtable.com/v0/applHtcejl4tEXatp/Calendar', {
             method: 'PATCH',
             headers: {
                 'Authorization': `Bearer ${process.env.AIRTABLE_READ_API_KEY}`,
@@ -111,7 +113,7 @@ export async function undoSaveNotesDoc(recordIds: string[], programTable: string
 
 
     for (const originalId of originalIds) {
-        const updateNotesRes = await fetch('https://api.airtable.com/v0/appHcZTzlfXAJpL7I/' + programTable, {
+        const updateNotesRes = await providerFetch('https://api.airtable.com/v0/appHcZTzlfXAJpL7I/' + programTable, {
             method: 'PATCH',
             headers: {
                 'Authorization': `Bearer ${process.env.AIRTABLE_READ_API_KEY}`,

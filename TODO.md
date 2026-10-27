@@ -80,6 +80,10 @@ unconfirmed IDs; partial modal deletion checkpoints confirmed results. Chromium
 reproduced the review Delete/Load miswiring and now passes failure/retry/removal.
 Full suite 127/127, lint/typecheck pass (`09-*`).
 
+Step 9a: stalled real HTTP fixtures exceeded the requested budget before the
+deadline fix; now provider calls abort inside their configured budget without
+transport retries. Full suite 128/128, lint/typecheck pass (`10-*`).
+
 ## [COMPLETED]
 
 Historical baseline work follows; its checks are historical, not current proof.

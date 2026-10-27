@@ -1,5 +1,7 @@
 "use server";
 
+import { providerFetch } from "../provider-fetch";
+
 import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 
 type SlackWebhookPayload = {
@@ -48,7 +50,7 @@ export async function createEmailInSlack(notion: string | undefined, referenceDo
         return { success: false, error: 'Missing required fields in Slack data' };
     }
 
-    const response = await fetch(webhookUrl, {
+    const response = await providerFetch(webhookUrl, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -79,7 +81,7 @@ export async function postPostmarkScheduledEmailInSlack(UUID: string) {
         throw new Error('Missing SLACK_POST_WEBHOOK_URL in environment variables');
     }
 
-    const response = await fetch(webhookUrl, {
+    const response = await providerFetch(webhookUrl, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -117,7 +119,7 @@ export async function deleteEmailInSlack(uuid: string) {
     console.log('Deleting email in Slack with ID:', uuid);
 
 
-    const response = await fetch(webhookUrl, {
+    const response = await providerFetch(webhookUrl, {
         method: 'POST', // Slack webhooks typically use POST
         headers: {
             'Content-Type': 'application/json',
@@ -154,7 +156,7 @@ export async function markEmailSentInSlack(uuid: string) {
 
     console.log('Marking email as sent in Slack with ID:', uuid);
 
-    const response = await fetch(webhookUrl, {
+    const response = await providerFetch(webhookUrl, {
         method: 'POST', // Slack webhooks typically use POST
         headers: {
             'Content-Type': 'application/json',
@@ -191,7 +193,7 @@ export async function markEmailUnsentInSlack(uuid: string) {
 
     console.log('Marking email as unsent in Slack with ID:', uuid);
 
-    const response = await fetch(webhookUrl, {
+    const response = await providerFetch(webhookUrl, {
         method: 'POST', // Slack webhooks typically use POST
         headers: {
             'Content-Type': 'application/json',

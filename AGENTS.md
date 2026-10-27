@@ -27,6 +27,8 @@ dependency cleanup, provider engine, publication or remote Git changes.
   an uncertain create or clear an ID without confirmed deletion.
 - Save local drafts before asynchronous work and fence completion by identity.
 - Never pass a browser AbortSignal through a Next server-action boundary.
+- Provider HTTP calls use the shared 20-second deadline (configurable up to 60
+  seconds); the transport never retries writes.
 - Keep credentials out of source/logs. All verification uses local fixtures or
   read-only access; no live provider writes.
 - Prefer concrete edits. Extract shared behavior only after three actual uses;

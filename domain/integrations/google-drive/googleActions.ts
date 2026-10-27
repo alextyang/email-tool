@@ -1,5 +1,7 @@
 "use server";
 
+import { providerFetch } from "../provider-fetch";
+
 import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -80,7 +82,7 @@ export async function getToken(code?: string, refreshToken?: string): Promise<To
             },
     );
 
-    const res = await fetch(GOOGLE_TOKEN_URL, {
+    const res = await providerFetch(GOOGLE_TOKEN_URL, {
         method: "POST",
         headers: {
             "Content-Type": "application/x-www-form-urlencoded",
@@ -102,7 +104,7 @@ export async function testGoogleToken(token: string): Promise<TokenResponse | un
         return;
     }
 
-    const res = await fetch(`${GOOGLE_TOKEN_INFO_URL}?access_token=${token}`, {
+    const res = await providerFetch(`${GOOGLE_TOKEN_INFO_URL}?access_token=${token}`, {
         method: "GET",
         headers: getBearerHeaders(token),
     });
@@ -154,7 +156,7 @@ export async function getGoogleDocContentByUrl(docUrl: string, accessToken: stri
 
         console.log("Reading Google Doc:", fileId);
 
-        const contentRes = await fetch(`${GOOGLE_DOCS_API_BASE_URL}/${fileId}`, {
+        const contentRes = await providerFetch(`${GOOGLE_DOCS_API_BASE_URL}/${fileId}`, {
             headers: getBearerHeaders(accessToken),
         });
 
@@ -203,7 +205,7 @@ export async function createSiblingGoogleDoc(docUrl: string, newName: string, ed
             return { success: false, error: "Copy failed: Unknown error" };
         }
 
-        const updateRes = await fetch(`${GOOGLE_DOCS_API_BASE_URL}/${copyResult.file.id}:batchUpdate`, {
+        const updateRes = await providerFetch(`${GOOGLE_DOCS_API_BASE_URL}/${copyResult.file.id}:batchUpdate`, {
             method: "POST",
             headers: getJsonBearerHeaders(accessToken),
             body: JSON.stringify({ requests: edits }),
@@ -246,7 +248,7 @@ export async function deleteGoogleDocByUrl(url: string, accessToken: string): Pr
     }
 
     try {
-        const res = await fetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}?supportsAllDrives=true`, {
+        const res = await providerFetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}?supportsAllDrives=true`, {
             method: "PATCH",
             headers: getJsonBearerHeaders(accessToken),
             body: JSON.stringify({ trashed: true }),
@@ -305,7 +307,7 @@ async function fetchDriveFileMetadata(
     | { success: true; metadata: DriveFileMetadata }
     | { success: false; response: Response }
 > {
-    const response = await fetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}?fields=${fields}&supportsAllDrives=true`, {
+    const response = await providerFetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}?fields=${fields}&supportsAllDrives=true`, {
         headers: getBearerHeaders(accessToken),
     });
 
@@ -326,7 +328,7 @@ async function copyDriveFile(
     | { success: true; file: DriveFileCopyResponse }
     | { success: false; error: string }
 > {
-    const response = await fetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}/copy?supportsAllDrives=true`, {
+    const response = await providerFetch(`${GOOGLE_DRIVE_API_BASE_URL}/${fileId}/copy?supportsAllDrives=true`, {
         method: "POST",
         headers: getJsonBearerHeaders(accessToken),
         body: JSON.stringify({

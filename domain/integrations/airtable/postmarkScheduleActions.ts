@@ -1,5 +1,7 @@
 "use server";
 
+import { providerFetch } from "../provider-fetch";
+
 import { isRemoteReadOnlyMode, warnRemoteMutationBlocked } from "@/config/remote-read-only";
 import { AT_SCHEDULE_BASE, AT_SCHEDULE_TABLE } from "@/config/save-settings";
 import puppeteer from "puppeteer";
@@ -159,7 +161,7 @@ export async function removeEmailFromPostmarkSchedule(id?: string): Promise<bool
 
 export async function getScreenshotOfPostmarkScheduledEmail(id?: string): Promise<string | undefined> {
 
-    await fetch('https://postmark.centercentre.com');
+    await providerFetch('https://postmark.centercentre.com');
 
     const browser = await puppeteer.launch();
     const page = await browser.newPage();
