@@ -23,6 +23,7 @@ test("a copied reference with a lost response reconciles after reload without an
     let persisted = new Email(undefined, { name: "Reference draft", uuid: "reference-copy", values });
     let copies = 0;
     let visible = false;
+    let invalidId = false;
     let properties: unknown;
     await withProviderLoopback(async (request, response) => {
         let body = ""; for await (const chunk of request) body += chunk;
@@ -32,7 +33,7 @@ test("a copied reference with a lost response reconciles after reload without an
             properties = JSON.parse(body).appProperties;
             response.writeHead(503); response.end('{"error":{"message":"copy applied, reply lost"}}');
         } else if (request.url?.includes("?q=")) {
-            response.end(JSON.stringify({ files: visible ? [{ id: "copied", mimeType: "application/vnd.google-apps.document", appProperties: properties }] : [] }));
+            response.end(JSON.stringify({ files: visible ? [{ id: invalidId ? 123 : "copied", mimeType: "application/vnd.google-apps.document", appProperties: properties }] : [] }));
         } else response.end('{"name":"Source","parents":[]}');
     }, async () => {
         const checkpoint = async (email: Email) => { persisted = new Email(undefined, JSON.parse(JSON.stringify(email))); return true; };
@@ -41,6 +42,9 @@ test("a copied reference with a lost response reconciles after reload without an
         await assert.rejects(createReferenceDoc(persisted, "fixture-only", checkpoint), /unknown|inspect|unconfirmed/i);
         assert.equal(copies, 1);
         visible = true;
+        invalidId = true;
+        await assert.rejects(createReferenceDoc(persisted, "fixture-only", checkpoint), /unknown|inspect/i);
+        invalidId = false;
         const recovered = await createReferenceDoc(persisted, "fixture-only", checkpoint);
         assert.ok(recovered?.referenceDocURL?.includes("/copied"));
         assert.equal(persisted.referenceDocURL, recovered?.referenceDocURL);

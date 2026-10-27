@@ -4,7 +4,7 @@ export async function readActiveCampaignResponse<TResponse>(res: Response, delet
         if (res.status !== 200) return { success: false } as TResponse;
         try {
             const data = await res.json();
-            return { success: Boolean(data && typeof data === "object" && !Array.isArray(data) && data.success !== false && !data.error && !data.errors) } as TResponse;
+            return { success: Boolean(data && typeof data === "object" && !Array.isArray(data) && (Object.keys(data).length === 0 || data.success === true) && data.ok !== false && !data.error && (!data.errors || (Array.isArray(data.errors) && data.errors.length === 0))) } as TResponse;
         } catch { return { success: false } as TResponse; }
     }
     try {

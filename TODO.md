@@ -119,6 +119,12 @@ navigable. All three publisher footers delegate recovery-pointer clearing to the
 confirmed navigation barrier. Chromium and all 140 tests pass, with lint/typecheck
 (`16-*`).
 
+Final confirmation review adds malformed-200 controls: unrelated deletion JSON,
+string-valued success and invalid reconciled Google IDs cannot confirm an action
+(`18-*`, fail-before/pass-after). These remain narrow provider checks, not a new
+workflow engine. Latest origin/main was fetched again and is unchanged at the
+recorded base.
+
 ## [COMPLETED]
 
 Historical baseline work follows; its checks are historical, not current proof.

@@ -131,7 +131,7 @@ export async function copyGoogleDocByUrl(docUrl: string, newName: string, access
             const response = await providerFetch(`${GOOGLE_DRIVE_API_BASE_URL}?q=${encodeURIComponent(query)}&fields=nextPageToken,files(id,name,mimeType,appProperties)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`, { headers: getBearerHeaders(accessToken) });
             if (!response.ok) return { success: false, unknown: true, error: "The copy is unconfirmed. Inspect Google Drive, then retry reconciliation." };
             const data = await response.json() as { nextPageToken?: string; files?: Array<{ id?: string; name?: string; mimeType?: string; appProperties?: Record<string, string> }> };
-            const files = data.files?.filter(file => file.id && file.mimeType === "application/vnd.google-apps.document" && file.appProperties?.emailToolCopyIntent === intent.id);
+            const files = data.files?.filter(file => typeof file.id === "string" && /^[a-zA-Z0-9_-]+$/.test(file.id) && file.mimeType === "application/vnd.google-apps.document" && file.appProperties?.emailToolCopyIntent === intent.id);
             if (data.nextPageToken || files?.length !== 1) return { success: false, unknown: true, error: "The previous copy has an unknown outcome. Inspect Google Drive or supply the completed document link; no additional copy was made." };
             return { success: true, newFileId: files[0].id, newFileName: files[0].name };
         }
