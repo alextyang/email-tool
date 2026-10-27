@@ -11,7 +11,7 @@ lint and typecheck at commit boundaries; final production build and rendered
 workflow checks; each functional commit independently valid; no origin writes.
 
 1. [x] Discover all nested tests and control expired fixture clocks.
-2. [ ] Hydrate preliminary schedule emails, preserving saved metadata and links.
+2. [x] Hydrate preliminary schedule emails, preserving saved metadata and links.
 3. [ ] Fix program template/segment settings and one-session weekly subjects.
 4. [ ] Preserve date instants and complete calendar comparisons.
 5. [ ] Make save failures truthful; preserve local drafts and serialize saves.
@@ -32,6 +32,10 @@ Step 1: baseline recursive run failed 2/108 on expired April fixtures; after
 clock control it passes 108/108 in Los Angeles. Lint/typecheck pass. UTC exposes
 one pre-existing date-conversion assertion, reserved for step 4 rather than hidden.
 Logs: ignored `output/urgent-fixes/01-*`.
+
+Step 2: real temporary-cache acceptance tests failed on missing cross-week values
+and accepted empty payloads, then passed after the narrow Start correction. Full
+Los Angeles suite: 110/110; lint/typecheck pass (`02-*` logs). No provider writes.
 
 ## [PENDING]
 

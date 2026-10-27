@@ -27,40 +27,40 @@ async function loadOrCreateEditorState(loadEmail: LoadEmailState, email: Email) 
 }
 
 export async function startScheduleEmailEntry(email: Email, savedState?: EditorState | null) {
-    if (!savedState) {
-        email.values?.setValue("Last Populated", { value: new Date(), source: "remote" });
-
-        const newEmailStr = await getEmailFromSchedule(email.values?.resolveValue("Email ID", true) ?? "") ?? "{}";
-        const parsedEmail = JSON.parse(newEmailStr);
-        const newEmail = new Email(parsedEmail?.values, parsedEmail);
-
-        newEmail.uuid = crypto.randomUUID();
-        return { step: 1, email: newEmail } as EditorState;
-    }
-
-    if (savedState.email && !savedState.email.uuid) {
-        savedState.email.uuid = crypto.randomUUID();
-    }
-
-    if (!savedState.email?.isPreliminary) {
+    if (savedState && !savedState.email?.isPreliminary) {
         return savedState;
     }
 
-    email.values?.addValue("Collab Notes Link", {
-        value: savedState.email.values?.getCurrentValue("Collab Notes Link"),
-        source: "user",
-    });
-    email.values?.addValue("Collab PDF Link", {
-        value: savedState.email.values?.getCurrentValue("Collab PDF Link"),
-        source: "user",
-    });
+    const serialized = await getEmailFromSchedule(email.values?.resolveValue("Email ID", true) ?? "");
+    if (!serialized) throw new Error("The full schedule email could not be loaded. Retry without discarding the draft.");
+    let parsedEmail: Email;
+    try {
+        parsedEmail = JSON.parse(serialized);
+    } catch {
+        throw new Error("The full schedule email response is invalid. Retry without discarding the draft.");
+    }
+    if (!Array.isArray(parsedEmail?.values?.initialValues) || !parsedEmail.values.initialValues.length) {
+        throw new Error("The full schedule email is incomplete. Retry without discarding the draft.");
+    }
+    const fullEmail = new Email(parsedEmail.values, parsedEmail);
+    fullEmail.values?.setValue("Last Populated", { value: new Date(), source: "remote" });
+
+    if (!savedState) {
+        fullEmail.uuid = crypto.randomUUID();
+        return { step: 1, email: fullEmail } as EditorState;
+    }
+    for (const name of ["Collab Notes Link", "Collab PDF Link"]) {
+        const value = savedState.email?.values?.getCurrentValue(name);
+        if (value !== undefined) fullEmail.values?.setValue(name, { value, source: "user" });
+    }
 
     return {
         step: 1,
         email: {
             ...savedState.email,
+            uuid: savedState.email?.uuid ?? crypto.randomUUID(),
             isPreliminary: false,
-            values: email.values,
+            values: fullEmail.values,
         },
     } as EditorState;
 }
