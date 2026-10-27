@@ -21,3 +21,21 @@ test("stalled provider reads terminate within the application request budget", a
         assert.ok(outcomes[1].status === "fulfilled" && !outcomes[1].value.success);
     });
 });
+
+test("the real Notion SDK uses the bounded transport and preserves its HTTP payload", async (t) => {
+    const previous = process.env.NOTION_TOKEN;
+    process.env.NOTION_TOKEN = "fixture-only";
+    t.after(() => { if (previous === undefined) delete process.env.NOTION_TOKEN; else process.env.NOTION_TOKEN = previous; });
+    const { deleteNotionCard } = await import("../../../domain/integrations/notion/notionActions");
+    await withProviderLoopback(async (request, response) => {
+        let body = ""; for await (const chunk of request) body += chunk;
+        assert.equal(request.method, "PATCH");
+        assert.equal(JSON.parse(body).archived, true);
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end('{"object":"page","id":"fixture-page"}');
+    }, async () => {
+        const result = await deleteNotionCard("fixture-page");
+        assert.equal(result.success, true);
+        assert.equal(result.id, "fixture-page");
+    });
+});

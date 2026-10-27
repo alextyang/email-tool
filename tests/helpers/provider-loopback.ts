@@ -14,7 +14,7 @@ export async function withProviderLoopback(handler: RequestListener, action: () 
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (input, init) => {
         const url = new URL(String(input));
-        assert(["api.airtable.com", "www.googleapis.com", "docs.googleapis.com", "pdf.centercentre.com", "centercentre.api-us1.com", "campaigns-backend.cluster.app-us1.com"].includes(url.hostname), `Unexpected provider: ${url.hostname}`);
+        assert(["api.airtable.com", "www.googleapis.com", "docs.googleapis.com", "api.notion.com", "pdf.centercentre.com", "centercentre.api-us1.com", "campaigns-backend.cluster.app-us1.com"].includes(url.hostname), `Unexpected provider: ${url.hostname}`);
         return originalFetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, { ...init, headers: { "content-type": "application/json" } });
     };
     try {

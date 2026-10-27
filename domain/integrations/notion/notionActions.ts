@@ -4,6 +4,7 @@ import { getRemoteReadOnlyMessage, isRemoteReadOnlyMode, warnRemoteMutationBlock
 import { shortenIdentifier } from '@/domain/email/identifiers/parsePrograms';
 import { filterCardByName, getDateOnly, type NotionCard } from './notion-helpers';
 import { Client } from '@notionhq/client';
+import { providerFetch } from '../provider-fetch';
 import { BlockObjectRequest, BlockObjectResponse } from '@notionhq/client/build/src/api-endpoints';
 
 type NotionActionResult = {
@@ -28,7 +29,7 @@ type StatusPayload = {
 
 type BlockWithChildren = BlockObjectRequest & { children?: BlockObjectRequest[] };
 
-const notion = new Client({ auth: process.env.NOTION_TOKEN });
+const notion = new Client({ auth: process.env.NOTION_TOKEN, timeoutMs: 20_000, fetch: providerFetch });
 const databaseId = process.env.NOTION_EMAIL_DB_ID as string;
 
 export async function updateNotionCard(cardId: string, referenceDoc: string | undefined, isDone: boolean, isPreApproved?: boolean, isStarted?: boolean): Promise<NotionActionResult> {
