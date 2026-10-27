@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint app config domain next.config.ts eslint.config.mjs --ext .js,.jsx,.ts,.tsx,.mjs",
-    "test": "tsx --test 'tests/**/*.test.ts'"
+    "test": "tsx --test 'tests/**/*.test.ts'",
+    "test:workflow": "tsx scripts/check-workflow.ts"
   },
   "dependencies": {
     "@ant-design/nextjs-registry": "^1.0.2",

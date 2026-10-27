@@ -9,6 +9,12 @@ Use `EMAIL_TOOL_REMOTE_READ_ONLY=true` for browser evaluation.
 Checks: `npm test`, `npm run lint`, `npx tsc --noEmit --pretty false`, and
 `npm run build`. Execute regression tests in Los Angeles and UTC.
 
+Rendered acceptance uses installed Chrome (or `CHROME_PATH`), an isolated Next
+server and HTTP fixtures: `npm run test:workflow` checks draft recovery, save
+retry and approval. Also run with `CHECK_DELETE=true`, `CHECK_COPY=true`,
+`CHECK_PENDING=true`, `CHECK_SCHEDULE=full` and `CHECK_SCHEDULE=keyboard` separately.
+These checks override provider credentials and never send live emails.
+
 ## Goals and non-goals
 
 Preserve email output, operator edits, selected identity and truthful provider

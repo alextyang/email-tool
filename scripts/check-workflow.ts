@@ -93,7 +93,7 @@ async function main() {
     let browser: Browser | undefined;
     try {
         const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-        browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROME_PATH ?? (existsSync(chrome) ? chrome : undefined), args: ["--no-sandbox"] });
+        browser = await puppeteer.launch({ headless: true, protocolTimeout: 30_000, executablePath: process.env.CHROME_PATH ?? (existsSync(chrome) ? chrome : undefined), args: ["--no-sandbox"] });
         const origin = `http://127.0.0.1:${port}`;
         for (let attempt = 0; ; attempt++) {
             if (child.exitCode !== null) throw Error(`Development server exited: ${child.exitCode}`);
@@ -102,6 +102,7 @@ async function main() {
             await delay(200);
         }
         const page = await browser.newPage();
+        page.setDefaultTimeout(10_000);
         page.on("pageerror", error => console.error("Browser error:", error));
         page.on("dialog", dialog => void dialog.accept());
         await page.setViewport({ width: 1440, height: 1000 });
