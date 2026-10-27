@@ -6,12 +6,20 @@ export type ManualEmailValue = string | Date;
 export type ManualEmailValues = Record<string, ManualEmailValue>;
 
 export function getRetainedManualValues(values: ManualEmailValues, form: Form) {
-    return Object.keys(values)
+    const retained = Object.keys(values)
         .filter((key) => key in form || key === "Send Date" || (key === "Audience" && "Send To" in form && Boolean(values["Send To"])))
         .reduce<ManualEmailValues>((acc, key) => {
             acc[key] = values[key];
             return acc;
         }, {});
+    if (form["Send To"]) {
+        const selected = String(values.Audience || values["Send To"] || "").split(",").map(value => value.trim()).filter(value => form["Send To"].options.includes(value));
+        if (selected.length) {
+            retained.Audience = selected.join(", ");
+            retained["Send To"] = selected.includes(String(retained["Send To"])) ? retained["Send To"] : selected[0];
+        } else { delete retained.Audience; delete retained["Send To"]; }
+    }
+    return retained;
 }
 
 export function updateManualEmailValues(values: ManualEmailValues, key: string, value: ManualEmailValue) {
@@ -30,7 +38,11 @@ export function createManualEmailValues(values: ManualEmailValues) {
     return emailValues;
 }
 
-export function createVariationEmail(base: Email, variable: string, value: string, name: string, scheduled?: Email) {
+export function createVariationEmail(base: Email, variable: string, value: string, name: string, scheduled?: Email, pending?: Email) {
+    if (pending) {
+        if (pending.name !== name || pending.values?.getCurrentValue("Is Variation") !== "Is Variation" || pending.values.resolveValue(variable, true) !== value) throw new Error("An existing draft has this identity but a different target. Inspect it before creating another variation.");
+        return new Email(undefined, pending);
+    }
     const values = new Values(base.values?.source("email").initialValues);
     values.setValue(variable, { value, source: "email" });
     const email = scheduled ? new Email(scheduled.values, scheduled) : new Email(values);

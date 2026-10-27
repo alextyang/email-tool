@@ -125,6 +125,11 @@ string-valued success and invalid reconciled Google IDs cannot confirm an action
 workflow engine. Latest origin/main was fetched again and is unchanged at the
 recorded base.
 
+Final target retry review: changing programs now intersects recipient choices
+with the new form; retrying a locally pending variation resumes its UUID/content
+before any new creation. Both parser/state regressions fail before/pass after
+(`19-*`). This closes the remaining manual-target/unknown-save integration edge.
+
 ## [COMPLETED]
 
 Historical baseline work follows; its checks are historical, not current proof.

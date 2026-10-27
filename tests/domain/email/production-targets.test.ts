@@ -51,3 +51,20 @@ test("optional blank content remains allowed with a complete subject and send da
     values.addDict({ Subject: "Reminder", "Send Date": "2030-08-12T16:00:00Z" }, "user");
     assert.deepEqual(getTemplateMissingKeys(values, new Variables("<p>{Optional Note}</p>")), []);
 });
+
+test("a program change removes recipient options that no longer exist", () => {
+    const changed = updateManualEmailValues({ Program: "AI", "Email Type": "Content", "Send To": "Maven", Audience: "Maven, BL" }, "Program", "Research");
+    const email = new Email(createManualEmailValues(changed));
+    assert.equal(email.values?.resolveValue("Send To", true), "BL");
+    assert.equal(email.values?.resolveValue("Audience", true), "BL");
+});
+
+test("retrying a pending variation retains its UUID and recovered content", () => {
+    const base = new Email(createManualEmailValues({ Program: "AI", "Email Type": "Content", "Send To": "LoA", Audience: "LoA, Maven" }));
+    const pending = createVariationEmail(base, "Send To", "Maven", "Maven variation");
+    pending.HTML = "Recovered content";
+    const recovered = new Email(undefined, JSON.parse(JSON.stringify(pending)));
+    const retry = createVariationEmail(base, "Send To", "Maven", "Maven variation", undefined, recovered);
+    assert.equal(retry.uuid, pending.uuid);
+    assert.equal(retry.HTML, "Recovered content");
+});

@@ -367,6 +367,8 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
 
         try {
             await action();
+        } catch (error) {
+            guard.current.onError?.(error);
         } finally {
             setProcessing(false);
             setPinSidebar(false);
@@ -485,13 +487,14 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
             }
 
             let scheduled: Email | undefined;
-            if (details.values.getCurrentValue("Creation Type") !== "manual") {
+            const pending = await loadEmail(newEmailId);
+            if (!pending && details.values.getCurrentValue("Creation Type") !== "manual") {
                 const newEmailStr = await getEmailFromSchedule(newEmailId);
                 if (!newEmailStr) throw new Error("The selected variation could not be loaded.");
                 scheduled = JSON.parse(newEmailStr);
             }
             if (!details.email) return;
-            const newEmail = createVariationEmail(details.email, variationVariable, variationValue, newEmailId, scheduled);
+            const newEmail = createVariationEmail(details.email, variationVariable, variationValue, newEmailId, scheduled, pending?.email);
             if (!newEmail || !newEmail.values) {
                 console.error("Failed to create new email:", newEmailId);
                 return;
