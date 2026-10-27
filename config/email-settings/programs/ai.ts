@@ -143,6 +143,9 @@ export const AI: EmailSettings = {
           value: "{Program Name} Online Course {Week}",
         },
       },
+      "Next Week:Week 2": {
+        settings: { Template: { value: "/before-week-x.html", part: 2 } },
+      },
       "Is First Session Of Program": {
         "Week:Week 1": {
           settings: {
@@ -151,6 +154,7 @@ export const AI: EmailSettings = {
                 "https://docs.google.com/document/d/1Q4uyiKv3qX_JyPYQYVzh7H2McNIKeJB9eKJk-fbbkU4/edit?tab=t.0#heading=h.kd8hz0t7fi3s",
             },
             // TEMPLATE
+            Template: { value: "/before-week-1.html", part: 2 },
             "Stripo Link": {
               value: "https://my.stripo.email/editor/v5/727662/email/10536131",
               hide,
@@ -165,7 +169,7 @@ export const AI: EmailSettings = {
       settings: {
         "Send Type": { value: "CAMPAIGN", hide },
         "Email Name": { value: "Lightning Talk", part: 1 },
-        Template: { value: "/ai/lightning-talk.html", part: 1 },
+        Template: { value: "/maven/lightning-talk.html", part: 1 },
         "Send To": { value: "LoA", hide },
 
         Subject: { value: "TODAY: {Title}" },
@@ -190,8 +194,8 @@ export const AI: EmailSettings = {
         },
       },
       "Send To:Maven": {
-        "Segment ID": {
-          value: "1645",
+        settings: {
+          "Maven Segment ID": { value: "1645" },
         },
       },
     },
@@ -204,8 +208,8 @@ export const AI: EmailSettings = {
         },
       },
       "Send To:Maven": {
-        "Segment ID": {
-          value: "1669",
+        settings: {
+          "Maven Segment ID": { value: "1669" },
         },
       },
     },

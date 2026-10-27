@@ -12,7 +12,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 
 1. [x] Discover all nested tests and control expired fixture clocks.
 2. [x] Hydrate preliminary schedule emails, preserving saved metadata and links.
-3. [ ] Fix program template/segment settings and one-session weekly subjects.
+3. [x] Fix program template/segment settings and one-session weekly subjects.
 4. [ ] Preserve date instants and complete calendar comparisons.
 5. [ ] Make save failures truthful; preserve local drafts and serialize saves.
 6. [ ] Flush on navigation and reject stale load/refresh completions.
@@ -36,6 +36,10 @@ Logs: ignored `output/urgent-fixes/01-*`.
 Step 2: real temporary-cache acceptance tests failed on missing cross-week values
 and accepted empty payloads, then passed after the narrow Start correction. Full
 Los Angeles suite: 110/110; lint/typecheck pass (`02-*` logs). No provider writes.
+
+Step 3: parser/public-file/output fixtures failed on wrong templates, Maven ID 0,
+and the one-session dangling subject separator; now 113/113 full tests pass with
+lint/typecheck (`03-*`). Special first-week and LoA controls remain covered.
 
 ## [PENDING]
 

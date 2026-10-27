@@ -42,7 +42,7 @@ export const BEFORE_WEEK: EmailSettings = {
       "Send Type": { value: "POSTMARK", hide },
       Subject: {
         value:
-          "{Program Name}: {Next Week}: Topics {{Next Week} Session #1 Topic (#)} + {{Next Week} Session #2 Topic (#)}",
+          "{Program Name}: {Next Week}: Topics {Session Title Number (Iterate x{Sessions in Next Week})(Separate: + )}",
       },
 
       // CONTENT

@@ -483,23 +483,6 @@ export const WIN: EmailSettings = {
       },
     },
 
-    "Topic:Pillar 1": {
-      settings: {
-        Template: {
-          value: "/homework-pillar-x-lab-1-new-branding.html",
-          part: 2,
-        },
-      },
-    },
-    "Topic:Pillar 2": {
-      settings: {
-        Template: {
-          value: "/homework-pillar-x-lab-2-new-branding.html",
-          part: 2,
-        },
-      },
-    },
-
     "Cohort:April 2025": {
       settings: {
         "Automation ID": { value: "273", hide },
