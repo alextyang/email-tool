@@ -25,14 +25,14 @@ export const logReviewer = (index: number): void => {
     saveStringToLocalStorage('lastReviewed', index.toString());
 }
 
-export const getNextFinalReviewer = (currentReviewerIndex: number): number => {
-    const lastReviewed = getLastFinalReviewer();
-    let nextReviewer = lastReviewed;
-
-    while (nextReviewer === lastReviewed || FINAL_REVIEWER_IDS[nextReviewer] === USER_IDS[getSelf()] || MARKETING_REVIEWER_IDS[currentReviewerIndex] === FINAL_REVIEWER_IDS[nextReviewer])
-        nextReviewer = (nextReviewer + 1) % FINAL_REVIEWERS.length;
-
-    return nextReviewer;
+export const getNextFinalReviewer = (currentReviewerIndex: number): number | null => {
+    const stored = getLastFinalReviewer();
+    const lastReviewed = Number.isInteger(stored) && stored >= 0 ? stored : 0;
+    for (let offset = 1; offset <= FINAL_REVIEWERS.length; offset++) {
+        const next = (lastReviewed + offset) % FINAL_REVIEWERS.length;
+        if (FINAL_REVIEWER_IDS[next] && FINAL_REVIEWER_IDS[next] !== USER_IDS[getSelf()] && FINAL_REVIEWER_IDS[next] !== MARKETING_REVIEWER_IDS[currentReviewerIndex]) return next;
+    }
+    return null;
 }
 
 export const getLastFinalReviewer = (): number => {

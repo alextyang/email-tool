@@ -50,7 +50,7 @@ export function SendReview({ shouldAutoStart, parentShouldAutoStart }: SendRevie
     const reviewInstruction = `Add screenshots and switch Review to '${isPreApproved ? "Pre-Approved" : ""} Template Email Review' to post the review ticket. Then mark sent.`;
 
     const updateEmailState = (patch: Partial<NonNullable<typeof email>>) => {
-        setEditorState((prev) => ({
+        setEditorState((prev) => prev.email?.uuid !== email?.uuid || prev.email?.name !== email?.name ? prev : ({
             ...prev,
             email: {
                 ...prev.email,
@@ -81,7 +81,7 @@ export function SendReview({ shouldAutoStart, parentShouldAutoStart }: SendRevie
     useEffect(() => clearPollInterval, []);
 
     const handleCreateTicket = async () => {
-        if (isPostPending) {
+        if (isPostPending || reviewer === null || finalReviewer === null) {
             return;
         }
 
@@ -280,7 +280,7 @@ export function SendReview({ shouldAutoStart, parentShouldAutoStart }: SendRevie
                                             <Box className=" relative w-full mt-2">
                                                 <Select
                                                     description='Final Reviewer'
-                                                    value={FINAL_REVIEWERS[finalReviewer ?? 0]}
+                                                    value={finalReviewer === null ? null : FINAL_REVIEWERS[finalReviewer]}
                                                     data={FINAL_REVIEWERS}
                                                     onChange={(v) => setFinalReviewer(FINAL_REVIEWERS.indexOf(v ?? ''))}
                                                     disabled={isPostPending || hasPosted}
@@ -306,7 +306,7 @@ export function SendReview({ shouldAutoStart, parentShouldAutoStart }: SendRevie
                         {
                             (!hasPosted ?
                                 <Flex direction="column" align="end" justify="start" mt={10} mr={-5} gap={15}>
-                                    <Button variant="outline" color="blue.5" mt={10} h={40} onClick={handleCreateTicket} disabled={isPostPending} loading={isPostPending}>Create Ticket</Button>
+                                    <Button variant="outline" color="blue.5" mt={10} h={40} onClick={handleCreateTicket} disabled={isPostPending || reviewer === null || finalReviewer === null} loading={isPostPending}>Create Ticket</Button>
                                 </Flex>
                                 :
                                 usesPostmarkTool ? ''

@@ -19,7 +19,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 7. [x] Preserve selected manual/variation targets; validate content approval.
 8. [x] Confirm provider deletion before clearing IDs in every caller.
 9. [x] Bound provider requests; guard/reconcile uncertain Google copies.
-10. [ ] Restore schedule position/data and keyboard-capable controls.
+10. [x] Restore schedule position/data and keyboard-capable controls.
 11. [ ] Run integrated production/interaction gates, review footprint and commit
     the final evidence.
 
@@ -93,8 +93,9 @@ update the notes link, not the reference link. Full gates recorded in `11-*`.
 
 Step 10: Chromium first reproduced lost scroll position and nonfunctional Enter
 activation. It now proves restoration, retained rows after refresh failure,
-working Retry and latest-filter wins (`12-*`). Keyboard activation remains under
-investigation; do not count that browser gate as passed. Corrupt cache
+working Retry, latest-filter wins and keyboard activation (`12-*`). The keyboard
+fixture now matches the saved email identity; a separate negative control with
+the original mouse-only handler fails, while the fixed handler passes. Corrupt cache
 and filter fixtures fail before/pass after; full suite 135/135, lint/typecheck
 pass. Existing layout stays intact; saved-email rows are keyboard buttons and a
 closed sidebar is no longer focusable.
@@ -103,6 +104,13 @@ Final identity review: real HTTP tests reproduced same-name cross-UUID overwrite
 and record IDs being treated as names. Saves now adopt only their matching UUID;
 loads/recovery prefer the confirmed record ID and validate UUID where available.
 Full suite 137/137, lint/typecheck pass (`13-*`).
+
+Final provider/publish review: Notion now uses the same bounded HTTP transport;
+the real SDK payload is verified through loopback (`14-*`). Opening Publish also
+exposed an upstream infinite reviewer-rotation loop with one configured final
+reviewer. Bounded child-process regressions fail before/pass after; full suite
+140/140, lint/typecheck pass (`15-*`). No eligible reviewer is an explicit empty
+selection, not a hang or implicit self-review.
 
 ## [COMPLETED]
 
