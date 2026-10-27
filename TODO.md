@@ -10,7 +10,7 @@ Acceptance Gate: fail-before/pass-after behavioral tests for each fix; full suit
 lint and typecheck at commit boundaries; final production build and rendered
 workflow checks; each functional commit independently valid; no origin writes.
 
-1. [ ] Discover all nested tests and control expired fixture clocks.
+1. [x] Discover all nested tests and control expired fixture clocks.
 2. [ ] Hydrate preliminary schedule emails, preserving saved metadata and links.
 3. [ ] Fix program template/segment settings and one-session weekly subjects.
 4. [ ] Preserve date instants and complete calendar comparisons.
@@ -27,6 +27,11 @@ Routing: unified-delegation assessed. The accepted scopes and source evidence ar
 already settled; implementation stays local because it needs successive real
 host/browser/HTTP checks and independently verified Git boundaries. No duplicate
 remote design or speculative implementation is dispatched.
+
+Step 1: baseline recursive run failed 2/108 on expired April fixtures; after
+clock control it passes 108/108 in Los Angeles. Lint/typecheck pass. UTC exposes
+one pre-existing date-conversion assertion, reserved for step 4 rather than hidden.
+Logs: ignored `output/urgent-fixes/01-*`.
 
 ## [PENDING]
 

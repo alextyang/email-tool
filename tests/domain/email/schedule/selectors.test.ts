@@ -16,7 +16,8 @@ function buildEmail(sendDate: string, extras: Record<string, string> = {}) {
     return { values };
 }
 
-test("getManualScheduleEntries filters to manual emails within range and matching search", () => {
+test("getManualScheduleEntries filters to manual emails within range and matching search", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-04-16T12:00:00Z") });
     const loadedEmailValues = new Values();
     loadedEmailValues.setValue("Send Date", { value: new Date("2026-04-18T12:00:00.000Z"), source: "user" });
 
@@ -33,7 +34,8 @@ test("getManualScheduleEntries filters to manual emails within range and matchin
     assert.equal(manualEntries[0].email?.values?.getCurrentValue("Subject"), "Leadership review");
 });
 
-test("getManualScheduleEntries matches trimmed search queries the same way as remote schedule filters", () => {
+test("getManualScheduleEntries matches trimmed search queries the same way as remote schedule filters", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-04-16T12:00:00Z") });
     const loadedEmailValues = new Values();
     loadedEmailValues.setValue("Send Date", { value: new Date("2026-04-18T12:00:00.000Z"), source: "user" });
 
