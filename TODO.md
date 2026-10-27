@@ -1,5 +1,42 @@
 # TODO
 
+## [IN-PROGRESS]
+
+### FIXES-2026-10-27 — Minimal verified urgent fixes from main
+
+Base: origin/main `0dbbe107eaf2f35c8ff71f027788246c53d7bcfa`.
+Branch: `fix/email-production-reliability`. Preserve all older review branches.
+Acceptance Gate: fail-before/pass-after behavioral tests for each fix; full suite,
+lint and typecheck at commit boundaries; final production build and rendered
+workflow checks; each functional commit independently valid; no origin writes.
+
+1. [ ] Discover all nested tests and control expired fixture clocks.
+2. [ ] Hydrate preliminary schedule emails, preserving saved metadata and links.
+3. [ ] Fix program template/segment settings and one-session weekly subjects.
+4. [ ] Preserve date instants and complete calendar comparisons.
+5. [ ] Make save failures truthful; preserve local drafts and serialize saves.
+6. [ ] Flush on navigation and reject stale load/refresh completions.
+7. [ ] Preserve selected manual/variation targets; validate content approval.
+8. [ ] Confirm provider deletion before clearing IDs in every caller.
+9. [ ] Bound provider requests; guard/reconcile uncertain Google copies.
+10. [ ] Restore schedule position/data and keyboard-capable controls.
+11. [ ] Run integrated production/interaction gates, review footprint and commit
+    the final evidence.
+
+Routing: unified-delegation assessed. The accepted scopes and source evidence are
+already settled; implementation stays local because it needs successive real
+host/browser/HTTP checks and independently verified Git boundaries. No duplicate
+remote design or speculative implementation is dispatched.
+
+## [PENDING]
+
+None outside the active outcome. Historical refactor suggestions below are not
+authorized additions to this minimal-fix series.
+
+## [COMPLETED]
+
+Historical baseline work follows; its checks are historical, not current proof.
+
 ## Goal
 
 Make the app presentable and release-ready:
