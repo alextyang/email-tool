@@ -31,7 +31,8 @@ export function getManualScheduleEntries(
             }
 
             const sendDate = state.email.values?.resolveValue("Send Date", true);
-            const daysAway = sendDate ? moment(sendDate).dayOfYear() - moment().dayOfYear() : null;
+            const daysAway = sendDate ? moment.tz(sendDate, "America/New_York").startOf("day")
+                .diff(moment.tz("America/New_York").startOf("day"), "days") : null;
             if (daysAway !== null && daysAway < -1 * DAYS_IN_PAST) {
                 return false;
             }

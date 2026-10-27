@@ -16,15 +16,14 @@ export function getScheduleEntrySendDateMessage(sendDate: unknown) {
         return null;
     }
 
-    const sendDateMoment = moment(sendDate);
+    const sendDateMoment = moment.tz(sendDate as moment.MomentInput, "America/New_York");
     if (!sendDateMoment.isValid()) {
         return null;
     }
 
-    const day1 = sendDateMoment.dayOfYear();
-    const day2 = moment().dayOfYear();
-    if (day1 === day2) return "Today";
-    if (day1 - 1 === day2) return "Tomorrow";
+    const today = moment.tz("America/New_York").startOf("day");
+    if (sendDateMoment.isSame(today, "day")) return "Today";
+    if (sendDateMoment.isSame(today.clone().add(1, "day"), "day")) return "Tomorrow";
     return sendDateMoment.format("ddd, MMM D");
 }
 

@@ -61,9 +61,9 @@ test("createEmailsFromSession includes emails from every matching schedule branc
     const welcomeSendDate = emails.Welcome.values?.resolveValue("Send Date", true);
     const reminderSendDate = emails.Reminder.values?.resolveValue("Send Date", true);
 
-    assert.equal(assertMomentValue(todaySendDate).toISOString(), "2026-01-08T10:00:00.000Z");
+    assert.equal(assertMomentValue(todaySendDate).toISOString(), "2026-01-08T13:00:00.000Z");
     assert.equal(assertMomentValue(welcomeSendDate).toISOString(), "2026-01-07T15:00:00.000Z");
-    assert.equal(assertMomentValue(reminderSendDate).toISOString(), "2026-01-08T07:00:00.000Z");
+    assert.equal(assertMomentValue(reminderSendDate).toISOString(), "2026-01-08T13:00:00.000Z");
 });
 
 test("createEmailsFromSession ignores branches whose conditions do not match the session", () => {

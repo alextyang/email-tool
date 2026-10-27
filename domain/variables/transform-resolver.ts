@@ -6,7 +6,7 @@ import { Variables } from "./variableCollection";
 
 export type TransformValue = string | number | boolean | Date | moment.Moment | null | undefined;
 type TransformMatcher = (transform: string) => boolean;
-type DateTransformValue = Date | moment.Moment;
+type DateTransformValue = moment.Moment;
 
 type TransformRenderers = {
     renderMarkdown?: (value: string, context: Values) => string;
@@ -62,7 +62,7 @@ export function resolveTransforms(
 }
 
 function resolveDateTransforms(value: Date | moment.Moment, remainingTransforms: TransformQueue): TransformValue {
-    let resolvedValue: DateTransformValue = moment(value).tz(EASTERN_TIMEZONE, true);
+    let resolvedValue: DateTransformValue = moment(value).tz(EASTERN_TIMEZONE);
 
     const timezoneTransform = remainingTransforms.take(
         (transform) => moment.tz.names().includes(transform) || transform === "GMT",
@@ -80,7 +80,7 @@ function resolveDateTransforms(value: Date | moment.Moment, remainingTransforms:
 
     const asapTransform = remainingTransforms.find((transform) => transform === "ASAP");
     if (asapTransform && moment(resolvedValue).isBefore(moment())) {
-        resolvedValue = moment().toDate();
+        resolvedValue = moment().tz(EASTERN_TIMEZONE);
     }
 
     const formatTransform = remainingTransforms.take(
@@ -263,7 +263,7 @@ function applySignedDateAdjustment(
         return value;
     }
 
-    return moment(value).add(parseInt(transform.substring(0, transform.length - 1)), unit).toDate();
+    return value.clone().add(parseInt(transform.substring(0, transform.length - 1)), unit);
 }
 
 function applyWeekdayBoundary(value: DateTransformValue, transform: string | undefined, direction: "before" | "after"): DateTransformValue {
@@ -283,7 +283,7 @@ function applyWeekdayBoundary(value: DateTransformValue, transform: string | und
         }
     }
 
-    return nextValue.isValid() ? nextValue.toDate() : value;
+    return nextValue.isValid() ? nextValue : value;
 }
 
 function applyTimeOverride(value: DateTransformValue, transform: string | undefined): DateTransformValue {
@@ -293,7 +293,7 @@ function applyTimeOverride(value: DateTransformValue, transform: string | undefi
 
     const time = moment(transform, "hh:mmA");
     const nextValue = moment(moment(value).set("hour", time.hour()).set("minute", time.minute()));
-    return nextValue.isValid() ? nextValue.toDate() : value;
+    return nextValue.isValid() ? nextValue : value;
 }
 
 function matchesSignedDayDelta(transform: string): boolean {
