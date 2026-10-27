@@ -70,7 +70,7 @@ export async function ac_fetch<TResponse>(url: string, settings: ActiveCampaignR
         body: settings.payload ? JSON.stringify(settings.payload) : undefined,
     });
 
-    return readActiveCampaignResponse<TResponse>(res);
+    return readActiveCampaignResponse<TResponse>(res, settings.method === "DELETE");
 }
 export async function testActiveCampaignToken(token: string): Promise<ActiveCampaignResponse> {
     return await ac_fetch<ActiveCampaignResponse>("https://campaigns-backend.cluster.app-us1.com/campaigns", { method: 'GET', token });
@@ -90,7 +90,10 @@ export async function getCampaign(id: string): Promise<ActiveCampaignCampaignRes
 }
 
 export async function deleteCampaign(id: string, token: string): Promise<boolean> {
-    return Boolean(await ac_fetch<ActiveCampaignResponse>("https://campaigns-backend.cluster.app-us1.com/campaigns/" + id + '/delete', { method: 'DELETE', token }));
+    if (!/^\d+$/.test(id)) return false;
+    try {
+        return (await ac_fetch<ActiveCampaignResponse>("https://campaigns-backend.cluster.app-us1.com/campaigns/" + id + '/delete', { method: 'DELETE', token })).success === true;
+    } catch { return false; }
 }
 
 export async function sendCampaignTestEmail(payload: { campaignId: number | string, messageId: number | string, toEmail: string, subject: string }): Promise<ActiveCampaignResponse> {
@@ -103,7 +106,10 @@ export async function postTemplate(name: string, html: string): Promise<ActiveCa
 }
 
 export async function deleteTemplate(id: string): Promise<boolean> {
-    return Boolean(await ac_fetch<ActiveCampaignResponse>("https://centercentre.api-us1.com/api/3/templates/" + id, { method: 'DELETE' }));
+    if (!/^\d+$/.test(id)) return false;
+    try {
+        return (await ac_fetch<ActiveCampaignResponse>("https://centercentre.api-us1.com/api/3/templates/" + id, { method: 'DELETE' })).success === true;
+    } catch { return false; }
 }
 
 export async function getTemplate(id: string): Promise<ActiveCampaignResponse> {

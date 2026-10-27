@@ -101,13 +101,16 @@ export function CreateTemplate({ shouldAutoStart }: { shouldAutoStart: boolean }
         return true;
     }
 
-    const handleDeleteTemplate = async () => {
+    const handleDeleteTemplate = async (setMessage: (message: React.ReactNode) => void) => {
         const templateId = editorState.email?.templateId;
         if (!templateId) return;
 
-        await deleteTemplate(templateId);
+        if (!await deleteTemplate(templateId)) {
+            setMessage("Deletion was not confirmed. The template ID was kept; inspect ActiveCampaign before retrying.");
+            return false;
+        }
 
-        setEditorState((prev) => ({
+        setEditorState((prev) => prev.email?.templateId !== templateId ? prev : ({
             ...prev,
             email: {
                 ...prev.email,

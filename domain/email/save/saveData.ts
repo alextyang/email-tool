@@ -22,10 +22,12 @@ export function draftKey(state: EditorState): string {
     return state.email?.uuid ?? state.email?.airtableId ?? state.email?.name ?? "";
 }
 
+export function isDraftDeleted(state: EditorState) { return deletedDrafts.has(draftKey(state)); }
+
 /** Keep the latest complete edit recoverable before awaiting a provider. */
 export function saveEditorDraft(state: EditorState, isCurrent = true): boolean {
     const key = draftKey(state);
-    if (!key || state.email?.isShortened) return false;
+    if (!key || state.email?.isShortened || deletedDrafts.has(key)) return false;
     try {
         const serialized = JSON.stringify(state);
         saveStringToLocalStorage(`emailDraft:${key}`, serialized);
@@ -174,33 +176,24 @@ export async function saveState(state: EditorState | undefined, saves: Saves, is
 }
 
 export async function deleteState(saves: Saves, id: string) {
-    debugLog("[SAVE] Deleting email state", id);
-
-    const isDeleted = await deleteEmailStateRecord(id);
-    const updatedSaves = [...saves];
-
-    const remoteIndex = updatedSaves.findIndex((state) => state.email?.airtableId === id);
-    const localIndex = updatedSaves.findIndex((state) => state.email?.name === id);
-
-    if (remoteIndex === -1) {
-        if (localIndex !== -1) {
-            updatedSaves.splice(localIndex, 1);
-            return updatedSaves;
+    const state = saves.find(state => [state.email?.airtableId, state.email?.name].includes(id));
+    if (!state) return undefined;
+    const key = draftKey(state);
+    const removing = (saveQueues.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        const remoteId = state.email?.airtableId || loadStringFromLocalStorage(`emailLocator:${key}`);
+        if (remoteId) {
+            if (!await deleteEmailStateRecord(remoteId)) return undefined;
+        } else if (loadStringFromLocalStorage(`emailCreatePending:${key}`)) {
+            throw new Error("Draft creation is still unconfirmed. Reconcile it before deleting; the local draft is retained.");
         }
-
-        console.error("[SAVE] No email state found for id", id);
-        return updatedSaves;
-    }
-
-    if (!isDeleted) {
-        console.error("[SAVE] Failed to delete email state from remote storage", id);
-        return saves;
-    }
-
-    updatedSaves.splice(remoteIndex, 1);
-    saveCurrentEmailName("");
-
-    return updatedSaves;
+        deletedDrafts.add(key);
+        for (const prefix of ["emailDraft:", "emailLocator:", "emailCreatePending:"]) removeStringFromLocalStorage(prefix + key);
+        if (loadStringFromSessionStorage(CURRENT_DRAFT_KEY) === key) await saveScheduleOpen();
+        return saves.filter(save => draftKey(save) !== key);
+    });
+    saveQueues.set(key, removing);
+    try { return await removing; }
+    finally { if (saveQueues.get(key) === removing) saveQueues.delete(key); }
 }
 
 export async function loadAllRemotely() {

@@ -166,5 +166,8 @@ export async function deleteEmailStateRecord(id: string) {
         return false;
     }
 
-    return true;
+    try {
+        const data = await response.json() as { records?: Array<{ id?: string; deleted?: boolean }> };
+        return data.records?.length === 1 && data.records[0].id === id && data.records[0].deleted === true;
+    } catch { return false; }
 }

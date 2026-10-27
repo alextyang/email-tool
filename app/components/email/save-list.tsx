@@ -328,7 +328,7 @@ function Sidebar({ isSidebarOpen, setIsSidebarOpen }: { isSidebarOpen: boolean; 
 }
 
 function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, setIsSidebarOpen }: EmailItemProps) {
-    const [, setEditorState, , setEditorStateDelayed] = useContext(EditorContext);
+    const [, setEditorState, , setEditorStateDelayed, guard] = useContext(EditorContext);
     const [globalSettings] = useContext(GlobalSettingsContext);
     const [emailStates, loadEmail, deleteEmail, editEmail] = useContext(SavedEmailsContext);
     const showMessage = useContext(MessageContext);
@@ -415,7 +415,7 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
                         templateId: undefined,
                     },
                 });
-            }
+            } else guard.current.onError?.(new Error("Template deletion was not confirmed. Its ID has been kept."));
         });
     };
 
@@ -437,7 +437,7 @@ function EmailItem({ editorState, selected, setSelectedEmail, setPinSidebar, set
                         campaignId: undefined,
                     },
                 });
-            }
+            } else guard.current.onError?.(new Error("Campaign deletion was not confirmed. Its ID has been kept."));
         });
     };
 

@@ -2,7 +2,7 @@
 
 import { REMOTE_SAVE_INTERVAL, REVIEW_PASSIVE_REFRESH_INTERVAL } from "@/config/save-settings";
 import { EditorContext } from "@/domain/context";
-import { SavedEmailsContext, deleteState, draftKey, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveEditorDraft, saveScheduleOpen, saveState } from "@/domain/email/save/saveData";
+import { SavedEmailsContext, deleteState, draftKey, isDraftDeleted, loadAllRemotely, loadState, markReviewedEmails, recoverCurrentEditorState, saveEditorDraft, saveScheduleOpen, saveState } from "@/domain/email/save/saveData";
 import { EditorState, Saves } from "@/domain/schema";
 import { Button, Flex, Loader, Text } from "@mantine/core";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -67,7 +67,7 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
         transitionGuard.current = {
             onError: reportSaveFailure,
             beforeChange: async (previous, next) => {
-                if (!previous.email || previous.step === 0) return true;
+                if (!previous.email || previous.step === 0 || isDraftDeleted(previous)) return true;
                 const advancing = draftKey(previous) === draftKey(next) && next.step > previous.step;
                 const state = advancing ? next : previous;
                 try {
@@ -145,11 +145,18 @@ export function SaveContextProvider({ children }: { children: React.ReactNode })
 
     const handleEmailDelete = async (id?: string) => {
         if (!id) return false;
-        const result = await deleteState(savesRef.current, id);
-        if (!result) return false;
-        savesRef.current = result;
-        setSaves(result);
-        return true;
+        const active = current.current;
+        const target = [active.email?.name, active.email?.airtableId].includes(id) ? active : savesRef.current.find(save => [save.email?.name, save.email?.airtableId].includes(id));
+        if (!target) return false;
+        try {
+            if (!await deleteState([...savesRef.current.filter(save => draftKey(save) !== draftKey(target)), target], id)) throw new Error("Deletion was not confirmed. The draft is still open; retry or inspect Airtable.");
+            savesRef.current = savesRef.current.filter(save => draftKey(save) !== draftKey(target));
+            setSaves(savesRef.current);
+            if (current.current === active && draftKey(active) === draftKey(target)) setEditorState({ step: 0 });
+            setSaveError(undefined);
+            setSaveStatus("Deleted");
+            return true;
+        } catch (error) { reportSaveFailure(error); return false; }
     };
 
     return (

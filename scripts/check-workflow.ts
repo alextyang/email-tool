@@ -26,10 +26,18 @@ async function main() {
             templateHTML: `<html><body><p>{Subject}</p>${"<p>Fixture email body</p>".repeat(5)}</body></html>`, values: fixtureValues }),
     };
     let failWrites = true;
+    let failDeletes = true;
+    let deletes = 0;
     const provider = createServer(async (request, response) => {
         let body = "";
         for await (const chunk of request) body += chunk;
         response.setHeader("content-type", "application/json");
+        if (request.method === "DELETE") {
+            deletes++;
+            response.writeHead(failDeletes ? 503 : 200);
+            response.end(JSON.stringify({ records: [{ id: "rec_acceptance", deleted: !failDeletes }] }));
+            return;
+        }
         if (request.method === "PATCH" || request.method === "POST") {
             if (failWrites) { response.writeHead(503); response.end('{"error":{"message":"fixture unavailable"}}'); return; }
             const { decompressText } = await import("../domain/values/compression");
@@ -75,6 +83,23 @@ async function main() {
         }, compressText("Acceptance draft"));
         await page.goto(origin, { waitUntil: "domcontentloaded" });
         await page.waitForFunction(value => [...document.querySelectorAll("input, textarea")].some(input => (input as HTMLInputElement).value === value), {}, subject);
+        const click = async (text: string) => {
+            const button = await page.waitForSelector(`xpath/.//button[contains(., '${text}')]`);
+            assert(button); await button.click();
+        };
+        if (process.env.CHECK_DELETE === "true") {
+            failWrites = false;
+            await click("Delete");
+            await page.waitForFunction(() => [...document.querySelectorAll("[role=alert]")].some(node => /delet/i.test(node.textContent ?? "")), { timeout: 4000 });
+            assert(await page.evaluate(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Acceptance subject")), "Failed delete must retain the active draft");
+            failDeletes = false;
+            await click("Delete");
+            await page.waitForFunction(() => [...document.querySelectorAll("button")].some(node => node.textContent?.includes("Add Email")));
+            assert.equal(deletes, 2);
+            assert.equal(await page.evaluate(() => localStorage.getItem("emailDraft:browser-draft")), null);
+            console.log("PASS: failed deletion keeps the draft; confirmed retry removes it without a late autosave");
+            return;
+        }
         const inputs = await page.$$("textarea");
         let edited = false;
         for (const input of inputs) {
@@ -90,10 +115,6 @@ async function main() {
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Latest edit"));
         console.log("PASS: reload before remote save restores the edited subject");
-        const click = async (text: string) => {
-            const button = await page.waitForSelector(`xpath/.//button[contains(., '${text}')]`);
-            assert(button); await button.click();
-        };
         await click("Return to Schedule");
         await page.waitForFunction(() => [...document.querySelectorAll("[role=alert]")].some(node => /save|saving/i.test(node.textContent ?? "")), { timeout: 4000 });
         assert(await page.evaluate(() => [...document.querySelectorAll("textarea")].some(input => input.value === "Latest edit")), "Failed navigation save must leave the edited draft open");

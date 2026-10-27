@@ -143,13 +143,16 @@ export function CreateCampaign({ shouldAutoStart }: { shouldAutoStart: boolean }
         return true;
     }
 
-    const handleDeleteCampaign = async () => {
+    const handleDeleteCampaign = async (setMessage: (message: React.ReactNode) => void) => {
         const campaignId = editorState.email?.campaignId;
         if (!campaignId) return;
 
-        await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '');
+        if (!await deleteCampaign(campaignId, globalSettings.activeCampaignToken ?? '')) {
+            setMessage("Deletion was not confirmed. The campaign ID was kept; inspect ActiveCampaign before retrying.");
+            return false;
+        }
 
-        setEditorState((prev) => ({
+        setEditorState((prev) => prev.email?.campaignId !== campaignId ? prev : ({
             ...prev,
             email: {
                 ...prev.email,

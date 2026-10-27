@@ -3,7 +3,8 @@
 
 "use client";
 
-import { GlobalSettingsContext, MessageContext } from "@/domain/context";
+import { EditorContext, GlobalSettingsContext, MessageContext } from "@/domain/context";
+import { SavedEmailsContext } from "@/domain/email/save/saveData";
 import { deleteCampaign, deleteTemplate } from "@/domain/integrations/active-campaign/api";
 import {
     ActiveCampaignLoginMessageOptions,
@@ -153,6 +154,9 @@ export function MessageContextProvider({ children }: { children: React.ReactNode
     const [globalSettings, setGlobalSettings] = useContext(GlobalSettingsContext);
     const [message, setMessage] = useState<Message | null>(null);
     const [processing, setProcessing] = useState(false);
+    const [actionError, setActionError] = useState("");
+    const [editorState] = useContext(EditorContext);
+    const [saves, , , editEmail] = useContext(SavedEmailsContext);
     const activeCampaignToken = globalSettings.activeCampaignToken ?? "";
 
     const handleClose = () => {
@@ -162,24 +166,27 @@ export function MessageContextProvider({ children }: { children: React.ReactNode
     };
 
     const deleteUploadedEntities = async ({ templateId, campaignId }: UploadedEntityOptions) => {
-        let result = true;
-
-        if (templateId) {
-            result = result && await deleteTemplate(templateId);
+        const templateDeleted = !templateId || await deleteTemplate(templateId);
+        const campaignDeleted = !campaignId || await deleteCampaign(campaignId, activeCampaignToken);
+        const matches = (state: typeof editorState) => Boolean((templateId && state.email?.templateId === templateId) || (campaignId && state.email?.campaignId === campaignId));
+        const owner = matches(editorState) ? editorState : saves.find(matches);
+        if (owner && ((templateId && templateDeleted) || (campaignId && campaignDeleted))) {
+            if (!await editEmail({ ...owner, email: { ...owner.email,
+                templateId: templateDeleted && templateId ? undefined : owner.email?.templateId,
+                campaignId: campaignDeleted && campaignId ? undefined : owner.email?.campaignId,
+            } })) throw new Error("Provider deletion completed, but saving the remaining IDs failed. Retry saving before continuing.");
         }
-
-        if (campaignId) {
-            result = result && await deleteCampaign(campaignId, activeCampaignToken);
-        }
-
-        return result;
+        return templateDeleted && campaignDeleted;
     };
 
     const runProcessedAction = async (action: () => Promise<void>) => {
         setProcessing(true);
+        setActionError("");
         try {
             await action();
             handleClose();
+        } catch (error) {
+            setActionError(error instanceof Error ? error.message : "Deletion was not confirmed. The email and its IDs have been retained.");
         } finally {
             setProcessing(false);
         }
@@ -261,7 +268,7 @@ export function MessageContextProvider({ children }: { children: React.ReactNode
                             const result = await deleteUploadedEntities(options);
                             if (result) {
                                 onProceed();
-                            }
+                            } else throw new Error("Deletion was not confirmed for every item. Remaining IDs have been retained; inspect ActiveCampaign or retry.");
                         });
                     }}
                 />
@@ -327,6 +334,7 @@ export function MessageContextProvider({ children }: { children: React.ReactNode
     const showMessage: ShowMessage = (messageType, options) => {
         const message = getMessage(messageType, options);
         setProcessing(false);
+        setActionError("");
         setMessage(message);
     };
 
@@ -340,6 +348,7 @@ export function MessageContextProvider({ children }: { children: React.ReactNode
                 {processing ? <Flex className="absolute top-0 left-0 items-center justify-center w-full h-full "><Loader color="black" type="dots" opacity={0.1} /></Flex> : null}
                 <Flex direction="column" align="center" justify="center" gap={10} className={"w-full h-full transition-opacity " + (processing ? 'opacity-0' : 'opacity-100')} >
                     {message?.body}
+                    {actionError ? <Text c="red" role="alert" size="sm">{actionError}</Text> : null}
                 </Flex>
             </Modal>
             {children}

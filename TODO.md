@@ -17,7 +17,7 @@ workflow checks; each functional commit independently valid; no origin writes.
 5. [x] Make save failures truthful; preserve local drafts and serialize saves.
 6. [x] Flush on navigation and reject stale load/refresh completions.
 7. [x] Preserve selected manual/variation targets; validate content approval.
-8. [ ] Confirm provider deletion before clearing IDs in every caller.
+8. [x] Confirm provider deletion before clearing IDs in every caller.
 9. [ ] Bound provider requests; guard/reconcile uncertain Google copies.
 10. [ ] Restore schedule position/data and keyboard-capable controls.
 11. [ ] Run integrated production/interaction gates, review footprint and commit
@@ -72,6 +72,13 @@ Step 7: real parser/settings tests reproduced stale hidden audiences, overwritte
 variation selection and accepted invalid required content. All 125 tests now
 pass, plus lint/typecheck. Chromium also proves that clicking Approve twice
 cannot bypass a missing subject; optional blanks remain supported (`08-*`).
+
+Step 8: HTTP fixtures reproduced false-positive provider deletion and failed
+draft deletion presented as success. Confirmed deletion now follows queued saves,
+removes local recovery data and cancels subsequent saves. All callers preserve
+unconfirmed IDs; partial modal deletion checkpoints confirmed results. Chromium
+reproduced the review Delete/Load miswiring and now passes failure/retry/removal.
+Full suite 127/127, lint/typecheck pass (`09-*`).
 
 ## [COMPLETED]
 

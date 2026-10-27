@@ -1,4 +1,12 @@
-export async function readActiveCampaignResponse<TResponse>(res: Response): Promise<TResponse> {
+export async function readActiveCampaignResponse<TResponse>(res: Response, deleting = false): Promise<TResponse> {
+    if (deleting) {
+        if (res.status === 204 || res.status === 404) return { success: true } as TResponse;
+        if (res.status !== 200) return { success: false } as TResponse;
+        try {
+            const data = await res.json();
+            return { success: Boolean(data && typeof data === "object" && !Array.isArray(data) && data.success !== false && !data.error && !data.errors) } as TResponse;
+        } catch { return { success: false } as TResponse; }
+    }
     try {
         if (!res.ok) {
             const text = await res.text();

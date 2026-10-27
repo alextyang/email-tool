@@ -28,7 +28,7 @@ export function ValueReview() {
     const values = editorState.email?.values;
     const [hasResolvedRemote, setHasResolvedRemote] = useState(false);
     const template = editorState.email?.templateHTML;
-    const [, deleteEmail] = useContext(SavedEmailsContext);
+    const [, , deleteEmail] = useContext(SavedEmailsContext);
     const [isLoading, setIsLoading] = useState(false);
     const [showHidden, setShowHidden] = useState(false);
     const [hadIssue, setHadIssue] = useState(false);
@@ -111,7 +111,8 @@ export function ValueReview() {
         if (nextEmail) {
             setEditorState((prev) => ({
                 ...prev,
-                email: prev.email === editorState.email ? mergeReviewEmailState(prev.email, nextEmail) : prev.email,
+                email: prev.email?.uuid === editorState.email?.uuid && prev.email?.name === editorState.email?.name && JSON.stringify(prev.email?.values?.initialValues) === JSON.stringify(values?.initialValues)
+                    ? mergeReviewEmailState(prev.email, nextEmail) : prev.email,
             }));
         }
 
@@ -124,8 +125,7 @@ export function ValueReview() {
             return;
         }
 
-        deleteEmail(editorState.email?.airtableId ?? editorState.email?.name);
-        setEditorState({ step: 0 });
+        await deleteEmail(editorState.email?.airtableId ?? editorState.email?.name);
     };
 
     const handleSubmit = async () => {

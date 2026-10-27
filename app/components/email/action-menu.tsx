@@ -1,4 +1,4 @@
-import { GlobalSettingsContext, MessageContext } from "@/domain/context";
+import { EditorContext, GlobalSettingsContext, MessageContext } from "@/domain/context";
 import { markEmailDone, markEmailIncomplete } from "@/domain/email/email-actions";
 import { SavedEmailsContext } from "@/domain/email/save/saveData";
 import { deleteCampaign, deleteTemplate } from "@/domain/integrations/active-campaign/api";
@@ -14,6 +14,7 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
     const [, , deleteEmail, editEmail] = useContext(SavedEmailsContext);
     const [globalSettings] = useContext(GlobalSettingsContext);
     const showMessage = useContext(MessageContext);
+    const [, , , , guard] = useContext(EditorContext);
 
     const [isLoading, setIsLoading] = useState(false);
 
@@ -78,6 +79,7 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
 
         if (response)
             await editEmail(newState);
+        else guard.current.onError?.(new Error("Template deletion was not confirmed. Its ID has been kept."));
         setIsLoading(false);
     }
 
@@ -97,6 +99,7 @@ export function EmailMenu({ editorState, target, loader }: { editorState?: Edito
 
         if (response)
             await editEmail(newState);
+        else guard.current.onError?.(new Error("Campaign deletion was not confirmed. Its ID has been kept."));
         setIsLoading(false);
     }
 
