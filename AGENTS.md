@@ -34,6 +34,8 @@ dependency cleanup, provider engine, publication or remote Git changes.
 - Preserve UUIDs, confirmed provider IDs, editable names and dates. Never replay
   an uncertain create or clear an ID without confirmed deletion.
 - Save local drafts before asynchronous work and fence completion by identity.
+- Flush drafts before editor transitions; active provider mutations keep their
+  email open until they settle. Review polling alone does not lock navigation.
 - Never pass a browser AbortSignal through a Next server-action boundary.
 - Provider HTTP calls use the shared 20-second deadline (configurable up to 60
   seconds); the transport never retries writes.

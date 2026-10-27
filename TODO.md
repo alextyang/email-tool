@@ -2,6 +2,15 @@
 
 ## [IN-PROGRESS]
 
+None.
+
+## [PENDING]
+
+None in the urgent-fix scope. Historical refactor suggestions below remain out
+of scope.
+
+## [COMPLETED]
+
 ### FIXES-2026-10-27 — Minimal verified urgent fixes from main
 
 Base: origin/main `0dbbe107eaf2f35c8ff71f027788246c53d7bcfa`.
@@ -20,8 +29,20 @@ workflow checks; each functional commit independently valid; no origin writes.
 8. [x] Confirm provider deletion before clearing IDs in every caller.
 9. [x] Bound provider requests; guard/reconcile uncertain Google copies.
 10. [x] Restore schedule position/data and keyboard-capable controls.
-11. [ ] Run integrated production/interaction gates, review footprint and commit
+11. [x] Run integrated production/interaction gates, review footprint and commit
     the final evidence.
+
+Final Acceptance Gate passed on source `ba931d79002c7b45d935f1fe2598c947844af1ac`:
+142/142 tests in each of Los Angeles, UTC and New York; clean lint/typecheck;
+six rendered Chromium/Next workflows (draft/approval, deletion, copy recovery,
+schedule refresh/scroll, keyboard activation, pending provider action); production
+build; and the draft/approval workflow against the production server. No browser
+runtime errors were reported. Logs and the source-bound receipt are in ignored
+`output/urgent-fixes/final-*`. The closing commit changes documentation only.
+
+No dependencies, broad restyling, storage migrations, old review-stack import,
+origin writes or live-provider mutations. Temporary verification servers are
+stopped. Older branches and the canonical worktree remain intact.
 
 Routing: unified-delegation assessed. The accepted scopes and source evidence are
 already settled; implementation stays local because it needs successive real
@@ -47,16 +68,16 @@ two older expectations that encoded Pacific-local wall time as the output instan
 
 Step 5a: actual HTTP failure/malformed/confirmed save tests failed against main,
 then passed with explicit server results and caller error/retry handling. Full
-suite 117/117; lint/typecheck pass (`05-*`). Draft recovery and queueing remain
-the next independent commit in step 5.
+suite 117/117; lint/typecheck pass (`05-*`). Draft recovery and queueing were
+verified in the next independent commit below.
 
 Step 5b: real HTTP acceptance tests first reproduced a lost pending draft and
 reverse-order writes. Immediate local backups and per-draft serialization now
 pass; complete suite 119/119 in LA and UTC, lint/typecheck pass (`06-*`). New-save
 intent is retained locally on unknown outcomes and reconciles before another
-create; UI navigation/async fences are still step 6.
+create; navigation/async fences were verified separately in step 6.
 
-## [PENDING]
+### Acceptance evidence (continued)
 
 Step 6: rendered Chromium/Next acceptance first reproduced abandoned navigation;
 it now proves pending-edit reload, failed-save navigation blocking, Retry and
@@ -64,9 +85,6 @@ confirmed schedule return against a local HTTP provider. Unknown-create reload
 also has a real HTTP regression (no second POST). Full suite 120/120; typecheck
 and lint pass (`07-*`). Selection requests reserve their identity before loading;
 late template/refresh results cannot replace a subsequently edited email.
-
-None outside the active outcome. Historical refactor suggestions below are not
-authorized additions to this minimal-fix series.
 
 Step 7: real parser/settings tests reproduced stale hidden audiences, overwritten
 variation selection and accepted invalid required content. All 125 tests now
@@ -130,7 +148,7 @@ with the new form; retrying a locally pending variation resumes its UUID/content
 before any new creation. Both parser/state regressions fail before/pass after
 (`19-*`). This closes the remaining manual-target/unknown-save integration edge.
 
-## [COMPLETED]
+## Historical baseline
 
 Historical baseline work follows; its checks are historical, not current proof.
 
